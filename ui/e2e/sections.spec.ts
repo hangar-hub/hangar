@@ -71,6 +71,19 @@ test("old Arsenal links go to the list for their type and keep their filters", a
   await expect(page.getByRole("heading", { level: 1, name: "Datasets" })).toBeVisible();
 });
 
+test("the grid or list layout stays after the user picks it", async ({ page }) => {
+  await signIn(page);
+  for (const layout of ["List", "Grid"]) {
+    const button = page.getByRole("button", { name: layout, exact: true });
+    await page.goto("/models");
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await page.goto("/datasets");
+    await page.goto("/models");
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+  }
+});
+
 test("a model lists the datasets it uses, and each dataset lists it under Used by", async ({
   page,
 }) => {
