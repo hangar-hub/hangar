@@ -38,6 +38,9 @@ import {
 
 type Facets = Record<string, Record<string, number>>;
 
+/** Remembers the last layout the user picked, for lists whose URL sets none. */
+const viewKey = "hangar-list-view";
+
 function FacetGroup({
   label,
   values,
@@ -232,6 +235,7 @@ const copy = {
 export function RepoListPage({ kind }: { kind: RepoKind }) {
   const [search, update] = useSearchState<ListSearch>();
   const [sheet, setSheet] = useState(false);
+  const [savedView, setSavedView] = useState(() => localStorage.getItem(viewKey));
   const text = copy[kind];
   const query = toListQuery(search, kind);
   const list = useInfiniteQuery({
@@ -245,7 +249,13 @@ export function RepoListPage({ kind }: { kind: RepoKind }) {
   });
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const facets: Facets = list.data?.pages[0]?.facets ?? {};
-  const view = search.view === "list" ? "list" : "grid";
+  const view = (search.view ?? savedView) === "list" ? "list" : "grid";
+  const chooseView = (next: "list" | undefined) => {
+    if (next) localStorage.setItem(viewKey, next);
+    else localStorage.removeItem(viewKey);
+    setSavedView(next ?? null);
+    update({ view: next });
+  };
   const filterCount = activeFilterCount(search, kind);
   const filtered = filterCount > 0 || Boolean(search.q);
   const filters = <Filters kind={kind} search={search} update={update} facets={facets} />;
@@ -342,7 +352,7 @@ export function RepoListPage({ kind }: { kind: RepoKind }) {
                 aria-label="Grid"
                 aria-pressed={view === "grid"}
                 className={cn("rounded-r-none", view === "grid" && "bg-raised")}
-                onClick={() => update({ view: undefined })}
+                onClick={() => chooseView(undefined)}
               >
                 <LayoutGrid aria-hidden="true" />
               </Button>
@@ -352,7 +362,7 @@ export function RepoListPage({ kind }: { kind: RepoKind }) {
                 aria-label="List"
                 aria-pressed={view === "list"}
                 className={cn("rounded-l-none", view === "list" && "bg-raised")}
-                onClick={() => update({ view: "list" })}
+                onClick={() => chooseView("list")}
               >
                 <List aria-hidden="true" />
               </Button>
