@@ -76,3 +76,23 @@ func BenchmarkSplitChunks(b *testing.B) {
 		_ = xet.SplitChunks(bytes.NewReader(data), func([]byte) error { return nil })
 	}
 }
+
+// TestSplitChunksGolden pins the chunk boundaries and file hash of
+// goldenData. They come from this chunker after TestReferenceChunker
+// (-tags xetref) showed that it matches xet-core on the reference file, so
+// a change that would make Xet hashes differ from the Hub's fails here
+// without the reference download.
+func TestSplitChunksGolden(t *testing.T) {
+	want := []int{14260, 21935, 131072, 11657, 8314, 16369, 15062, 27239, 131072, 11716, 131072, 18222, 44727, 99837, 56559,
+		131072, 40986, 27408, 131072, 131072, 131072, 48484, 26014, 21345, 8962, 8979, 131072, 44901, 131072, 81807, 11699,
+		77878, 131072, 42072}
+	var chunks []xet.Chunk
+	var sizes []int
+	require.NoError(t, xet.SplitChunks(bytes.NewReader(goldenData()), func(c []byte) error {
+		chunks = append(chunks, xet.Chunk{Hash: xet.ChunkHash(c), Size: uint64(len(c))})
+		sizes = append(sizes, len(c))
+		return nil
+	}))
+	require.Equal(t, want, sizes)
+	require.Equal(t, "2a2bcab0ea7de4657ab64e9238fba82cbc7cc0ba97f235956503235d60f29dc3", xet.FileHash(chunks).String())
+}
