@@ -864,8 +864,15 @@ func (a *ReposAPI) tree(w http.ResponseWriter, r *http.Request, pType gen.RepoTy
 		return
 	}
 	scans := a.d.scanStatuses(r.Context(), rp, sha, entries)
+	var sizes map[string]int64
+	if recursive == nil || !*recursive {
+		sizes = a.dirSizes(r, rp, sha, entry.Path, entries)
+	}
 	for _, e := range entries {
 		te := gen.TreeEntry{Path: e.Path, Type: gen.TreeEntryType(e.Type), Size: e.Size, Oid: e.OID, Present: e.Present}
+		if e.Type == model.EntryDirectory {
+			te.Size = sizes[e.Path]
+		}
 		if e.LFS != nil {
 			te.Lfs = &struct {
 				Oid         string `json:"oid"`
@@ -883,6 +890,47 @@ func (a *ReposAPI) tree(w http.ResponseWriter, r *http.Request, pType gen.RepoTy
 		out.Items = append(out.Items, te)
 	}
 	httpx.WriteJSON(w, r, http.StatusOK, out)
+}
+
+// maxDirSizeEntries caps the recursive listing that dirSizes reads. A larger
+// directory lists its folders with size 0, as the Hub API does.
+const maxDirSizeEntries = 100_000
+
+// dirSizes returns the total size of the files below each directory in
+// entries, a listing of dir, keyed by directory path. For LFS files it
+// counts the object size, whether or not the object is in the Arsenal.
+func (a *ReposAPI) dirSizes(r *http.Request, rp *repo.Repo, sha model.CommitSHA, dir string, entries []model.Entry) map[string]int64 {
+	sizes := map[string]int64{}
+	for _, e := range entries {
+		if e.Type == model.EntryDirectory {
+			sizes[e.Path] = 0
+		}
+	}
+	if len(sizes) == 0 {
+		return sizes
+	}
+	all, err := a.d.Repos.Tree(r.Context(), rp.ID, sha, dir, repo.TreeOpts{Recursive: true, Limit: maxDirSizeEntries + 1})
+	if err != nil || len(all) > maxDirSizeEntries {
+		if err != nil && r.Context().Err() == nil {
+			a.d.Log.WarnContext(r.Context(), "could not list a directory for folder sizes", "repo.id", rp.ID.String(), "error", err.Error())
+		}
+		return map[string]int64{}
+	}
+	prefix := ""
+	if dir != "" {
+		prefix = dir + "/"
+	}
+	for _, e := range all {
+		if e.Type != model.EntryFile || !strings.HasPrefix(e.Path, prefix) {
+			continue
+		}
+		top, _, nested := strings.Cut(strings.TrimPrefix(e.Path, prefix), "/")
+		if !nested {
+			continue
+		}
+		sizes[prefix+top] += e.Size
+	}
+	return sizes
 }
 
 // scanStatuses returns the scan status of each listed file. While the
