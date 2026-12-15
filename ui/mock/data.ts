@@ -354,6 +354,17 @@ function finishRepo(
   };
 }
 
+/** More TinyLlama quants, so the model page shows the "+N" quant chip. */
+const extraLlamaQuants: [string, number, number, boolean][] = [
+  ["Q3_K_M", 12, 551, false],
+  ["Q4_0", 2, 638, false],
+  ["Q5_K_M", 17, 783, false],
+  ["Q6_K", 18, 904, false],
+  ["IQ2_XS", 21, 349, false],
+  ["IQ3_M", 27, 498, false],
+  ["F16", 1, 2_100, true],
+];
+
 function llamaRepo(): MockRepo {
   const files: MockFile[] = [
     { path: ".gitattributes", text: "*.gguf filter=lfs diff=lfs merge=lfs -text\n" },
@@ -380,6 +391,15 @@ function llamaRepo(): MockRepo {
       present: false,
       header: ggufHeader("Q2_K", 10),
     },
+    ...extraLlamaQuants.map(
+      ([q, fileType, mib, present]): MockFile => ({
+        path: `tinyllama-1.1b-chat.${q}.gguf`,
+        size: mib * MiB,
+        lfs: true,
+        present,
+        header: ggufHeader(q, fileType),
+      }),
+    ),
   ];
   const id = "TinyLlama/TinyLlama-1.1B-Chat-GGUF";
   return finishRepo({
@@ -402,7 +422,7 @@ function llamaRepo(): MockRepo {
         formats: ["gguf"],
         architecture: "llama",
         parameters: 1_100_048_384,
-        quants: ["Q2_K", "Q4_K_M", "Q8_0"],
+        quants: ["Q2_K", "Q4_K_M", "Q8_0", ...extraLlamaQuants.map(([q]) => q)],
         context_length: 2048,
         pipeline_tag: "text-generation",
         library_name: "gguf",

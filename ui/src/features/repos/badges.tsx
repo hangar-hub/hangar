@@ -7,8 +7,9 @@ import {
   ShieldQuestion,
   Users,
 } from "lucide-react";
+import { useState } from "react";
 import type { ArsenalState, Dependency, Role, Visibility } from "@/api/types";
-import { Badge } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { type Explanation, InfoBadge } from "@/components/ui/info-badge";
 
 export type ScanStatus = "safe" | "suspicious" | "unsafe" | "error" | "pending";
@@ -527,24 +528,59 @@ export function FormatBadges({ formats }: { formats?: string[] }) {
 /**
  * Quantisation chips, in monospace (09-web-ui.md "Visual direction"). Past
  * `max`, one "+N" chip stands for the rest and names them for screen
- * readers and in its tooltip.
+ * readers and in its tooltip. With `expandable`, the "+N" chip is a button
+ * that shows the rest. Quants in `present` have all their files in the
+ * Arsenal and use the accent tone.
  */
-export function QuantChips({ quants, max = 4 }: { quants?: string[]; max?: number }) {
+export function QuantChips({
+  quants,
+  max = 4,
+  present,
+  expandable = false,
+}: {
+  quants?: string[];
+  max?: number;
+  present?: ReadonlySet<string>;
+  expandable?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
   if (!quants?.length) return null;
-  const shown = quants.slice(0, max);
-  const rest = quants.slice(max);
+  const limit = expanded ? quants.length : max;
+  const shown = quants.slice(0, limit);
+  const rest = quants.slice(limit);
   const restText = `${rest.length} more ${rest.length === 1 ? "quant" : "quants"}: ${rest.join(", ")}`;
   return (
     <>
-      {shown.map((q) => (
-        <Badge key={q} mono>
-          {q}
-        </Badge>
-      ))}
+      {shown.map((q) => {
+        const inArsenal = present?.has(q);
+        return (
+          <Badge
+            key={q}
+            mono
+            tone={inArsenal ? "accent" : "neutral"}
+            title={inArsenal ? "In arsenal" : undefined}
+          >
+            {q}
+            {inArsenal ? <span className="sr-only">, in arsenal</span> : null}
+          </Badge>
+        );
+      })}
       {rest.length ? (
-        <Badge mono role="img" aria-label={restText} title={restText}>
-          +{rest.length}
-        </Badge>
+        expandable ? (
+          <button
+            type="button"
+            aria-label={`Show ${restText}`}
+            title={restText}
+            onClick={() => setExpanded(true)}
+            className={badgeVariants({ mono: true, className: "cursor-pointer" })}
+          >
+            +{rest.length}
+          </button>
+        ) : (
+          <Badge mono role="img" aria-label={restText} title={restText}>
+            +{rest.length}
+          </Badge>
+        )
       ) : null}
     </>
   );
