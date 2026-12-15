@@ -113,8 +113,7 @@ function Sidebar({ repo, cardData }: { repo: Repo; cardData: Record<string, unkn
   const meta = useMetadata(ref);
   const deps = useDependencies(ref);
   const configs = useDatasetConfigs(ref);
-  // Only a Mirror can hold some quants and not others.
-  const quants = useQuants(ref, Boolean(repo.mirror && repo.summary?.quants?.length));
+  const quants = useQuants(ref, Boolean(repo.summary?.quants?.length));
   const presentQuants = new Set(quants.data?.items.filter((q) => q.present).map((q) => q.name));
   const collections = useQuery({
     queryKey: ["collections", "item", repo.type, repo.id],
