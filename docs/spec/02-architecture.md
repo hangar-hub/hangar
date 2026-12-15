@@ -202,7 +202,7 @@ The filesystem backend writes to a temporary file and renames it into place, so 
 
 - A Commit is visible when its ref update commits. Ref updates are compare-and-swap on `refs.target` in a database transaction, and pack bytes are durable in the Blob store before that transaction ([04](04-git.md)). Two concurrent pushes or HTTP commits to the same branch: one wins and the other gets the Hub's conflict error or git's non-fast-forward rejection.
 - LFS objects are written and verified (SHA-256 and size) before any Commit that references them is accepted. A Commit that references a missing LFS object is rejected, except in Partial mirrors, where `repo_lfs.present = false` marks the gap.
-- Garbage collection (a scheduled Job) deletes LFS objects with no `repo_lfs` rows whose `last_referenced_at` is older than the grace period (default 7 days), and unreachable git data per [04](04-git.md).
+- Garbage collection (a scheduled Job) deletes LFS objects with no present `repo_lfs` row whose `last_referenced_at` is older than the grace period (default 7 days), and unreachable git data per [04](04-git.md).
 
 ## Jobs
 

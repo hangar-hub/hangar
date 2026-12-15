@@ -27,6 +27,8 @@ A Pull of `jinaai/jina-embeddings-v3` creates the Repo `jinaai/jina-embeddings-v
 
 A Partial mirror has the full git history but only some LFS objects, for example one GGUF quantisation. Files that are not held show as **Not in arsenal** in the UI and the CLI, and you can pull them later.
 
+To remove files from a Mirror, narrow its selection: clear a quant under **Settings**, **Quants to keep**, and save. The files that the new selection no longer takes leave the Arsenal at once and show as **Not in arsenal**. Explicit paths of a cleared quant, such as files that Pull-through fetched, go with it. A Mirror with no quant left holds no files; it keeps the history. Garbage collection deletes an object after `gc.grace_period` once no Repo holds it, so an object that another Repo also holds stays.
+
 ## Tracking
 
 A Mirror can follow its upstream branch (`--track` on `hangar pull`, or **Track upstream** in the UI). It then checks for new Commits on a schedule, six-hourly by default, and pulls new versions of the files it already selected. A GGUF quant selection follows the quant, not a file name, so a renamed file of the same quant is still followed. Commits replaced by an upstream force-push stay reachable under `refs/hangar/previous/<time>`, so nothing pinned to them breaks.

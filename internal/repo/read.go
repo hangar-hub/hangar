@@ -235,22 +235,14 @@ func (s *Store) presence(ctx context.Context, repoID uuid.UUID, oids []string) (
 	if err != nil {
 		return nil, err
 	}
-	var absent []string
-	for start := 0; start < len(oids); start += 500 {
-		var part []string
-		if err := s.db.NewSelect().Model((*db.RepoLFS)(nil)).Column("oid").Where("repo_id = ?", repoID).
-			Where("oid IN (?)", bun.List(oids[start:min(start+500, len(oids))])).Where("present = ?", false).Scan(ctx, &part); err != nil {
-			return nil, err
-		}
-		absent = append(absent, part...)
+	absent, err := s.absentLFS(ctx, repoID, oids)
+	if err != nil {
+		return nil, err
 	}
 	out := make(map[string]bool, len(oids))
 	for _, o := range oids {
 		_, ok := stored[o]
-		out[o] = ok
-	}
-	for _, o := range absent {
-		out[o] = false
+		out[o] = ok && !absent[o]
 	}
 	return out, nil
 }
@@ -998,4 +990,21 @@ func sortRows(rows []db.TreeEntry, less func(a, b db.TreeEntry) bool) {
 			rows[j], rows[j-1] = rows[j-1], rows[j]
 		}
 	}
+}
+
+// absentLFS returns which of oids the Repo has a repo_lfs row for that is
+// not present.
+func (s *Store) absentLFS(ctx context.Context, repoID uuid.UUID, oids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for start := 0; start < len(oids); start += 500 {
+		var part []string
+		if err := s.db.NewSelect().Model((*db.RepoLFS)(nil)).Column("oid").Where("repo_id = ?", repoID).
+			Where("oid IN (?)", bun.List(oids[start:min(start+500, len(oids))])).Where("present = ?", false).Scan(ctx, &part); err != nil {
+			return nil, err
+		}
+		for _, o := range part {
+			out[o] = true
+		}
+	}
+	return out, nil
 }

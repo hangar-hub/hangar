@@ -69,7 +69,7 @@ An upload that a client abandons is aborted when its row expires (`lfs.upload_ur
 
 ## Garbage collection and quotas
 
-A scheduled `gc` Job (`gc.schedule`, 03:00 daily by default) deletes LFS objects no Repo references once they are older than `gc.grace_period` (7 days), and git data that is no longer reachable. Admins can see usage by Namespace and set quotas under **Admin**, **Storage**.
+A scheduled `gc` Job (`gc.schedule`, 03:00 daily by default) deletes LFS objects that no Repo holds once they are older than `gc.grace_period` (7 days), and git data that is no longer reachable. Admins can see usage by Namespace and set quotas under **Admin**, **Storage**.
 
 To collect at once, select **Run GC** on that page, or run it on the server host with the server configuration:
 
