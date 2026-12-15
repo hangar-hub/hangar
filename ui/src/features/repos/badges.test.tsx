@@ -36,6 +36,24 @@ describe("QuantChips", () => {
     render(<QuantChips quants={["Q2_K", "Q4_K_M"]} max={1} />);
     expect(screen.getByRole("img", { name: "1 more quant: Q4_K_M" })).toHaveTextContent("+1");
   });
+
+  it("marks the quants in the arsenal", () => {
+    render(<QuantChips quants={["Q4_K_M", "Q8_0"]} present={new Set(["Q8_0"])} />);
+    expect(screen.getByText("Q8_0")).toHaveAttribute("title", "In arsenal");
+    expect(screen.getByText("Q8_0")).toHaveTextContent("Q8_0, in arsenal");
+    expect(screen.getByText("Q4_K_M")).not.toHaveAttribute("title");
+  });
+
+  it("shows the rest when the +N chip is clicked", async () => {
+    const user = userEvent.setup();
+    render(<QuantChips quants={["Q2_K", "Q4_K_M", "Q8_0"]} max={1} expandable />);
+    expect(screen.queryByText("Q8_0")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show 2 more quants: Q4_K_M, Q8_0" }));
+    expect(screen.getByText("Q4_K_M")).toBeInTheDocument();
+    expect(screen.getByText("Q8_0")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByText("Q4_K_M")).toHaveFocus();
+  });
 });
 
 describe("ScanBadge", () => {
