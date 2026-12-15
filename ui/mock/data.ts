@@ -346,6 +346,12 @@ function finishRepo(
   r.repo.size_bytes = size;
   r.repo.lfs_bytes = head.files.filter((f) => f.lfs).reduce((a, f) => a + (f.size ?? 0), 0);
   r.repo.present_bytes = present;
+  if (r.repo.summary?.quants) {
+    // A quant is present when every GGUF file named for it is.
+    r.repo.summary.present_quants = r.repo.summary.quants.filter((q) =>
+      head.files.filter((f) => f.path.endsWith(`.${q}.gguf`)).every((f) => f.present !== false),
+    );
+  }
   return {
     ...r,
     branches: { main: head.sha },

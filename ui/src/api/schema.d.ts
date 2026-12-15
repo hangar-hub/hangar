@@ -2225,6 +2225,8 @@ export interface components {
             /** Format: int64 */
             parameters?: number;
             quants?: string[];
+            /** @description The quants whose GGUF files are all in the arsenal. Projectors are not counted. */
+            present_quants?: string[];
             /** Format: int64 */
             context_length?: number;
             pipeline_tag?: string;

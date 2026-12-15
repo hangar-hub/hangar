@@ -28,7 +28,6 @@ import {
   useDatasetConfigs,
   useDependencies,
   useMetadata,
-  useQuants,
   useRepo,
   useTextFile,
 } from "./hooks";
@@ -113,8 +112,6 @@ function Sidebar({ repo, cardData }: { repo: Repo; cardData: Record<string, unkn
   const meta = useMetadata(ref);
   const deps = useDependencies(ref);
   const configs = useDatasetConfigs(ref);
-  const quants = useQuants(ref, Boolean(repo.summary?.quants?.length));
-  const presentQuants = new Set(quants.data?.items.filter((q) => q.present).map((q) => q.name));
   const collections = useQuery({
     queryKey: ["collections", "item", repo.type, repo.id],
     queryFn: async () =>
@@ -174,7 +171,7 @@ function Sidebar({ repo, cardData }: { repo: Repo; cardData: Record<string, unkn
                   key={repo.id}
                   quants={s.quants}
                   max={8}
-                  present={presentQuants}
+                  present={new Set(s.present_quants)}
                   expandable
                 />
               </span>
