@@ -7,7 +7,7 @@ import {
   ShieldQuestion,
   Users,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ArsenalState, Dependency, Role, Visibility } from "@/api/types";
 import { Badge, badgeVariants } from "@/components/ui/badge";
 import { type Explanation, InfoBadge } from "@/components/ui/info-badge";
@@ -529,8 +529,9 @@ export function FormatBadges({ formats }: { formats?: string[] }) {
  * Quantisation chips, in monospace (09-web-ui.md "Visual direction"). Past
  * `max`, one "+N" chip stands for the rest and names them for screen
  * readers and in its tooltip. With `expandable`, the "+N" chip is a button
- * that shows the rest. Quants in `present` have all their files in the
- * Arsenal and use the accent tone.
+ * that shows the rest and moves focus to the first of them. Quants in
+ * `present` have all their GGUF files in the Arsenal and use the accent
+ * tone. Their projectors are not counted.
  */
 export function QuantChips({
   quants,
@@ -544,6 +545,10 @@ export function QuantChips({
   expandable?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const firstRevealed = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (expanded) firstRevealed.current?.focus();
+  }, [expanded]);
   if (!quants?.length) return null;
   const limit = expanded ? quants.length : max;
   const shown = quants.slice(0, limit);
@@ -551,11 +556,14 @@ export function QuantChips({
   const restText = `${rest.length} more ${rest.length === 1 ? "quant" : "quants"}: ${rest.join(", ")}`;
   return (
     <>
-      {shown.map((q) => {
+      {shown.map((q, i) => {
         const inArsenal = present?.has(q);
+        const isFirstRevealed = expanded && i === max;
         return (
           <Badge
             key={q}
+            ref={isFirstRevealed ? firstRevealed : undefined}
+            tabIndex={isFirstRevealed ? -1 : undefined}
             mono
             tone={inArsenal ? "accent" : "neutral"}
             title={inArsenal ? "In arsenal" : undefined}
@@ -572,7 +580,11 @@ export function QuantChips({
             aria-label={`Show ${restText}`}
             title={restText}
             onClick={() => setExpanded(true)}
-            className={badgeVariants({ mono: true, className: "cursor-pointer" })}
+            className={badgeVariants({
+              mono: true,
+              className:
+                "cursor-pointer transition-[border-color,scale] duration-150 ease-out hover:border-current/45 active:scale-[0.97]",
+            })}
           >
             +{rest.length}
           </button>

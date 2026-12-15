@@ -52,6 +52,7 @@ describe("QuantChips", () => {
     expect(screen.getByText("Q4_K_M")).toBeInTheDocument();
     expect(screen.getByText("Q8_0")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByText("Q4_K_M")).toHaveFocus();
   });
 });
 

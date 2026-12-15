@@ -355,7 +355,7 @@ function finishRepo(
 }
 
 /** More TinyLlama quants, so the model page shows the "+N" quant chip. */
-const extraLlamaQuants: [string, number, number, boolean][] = [
+export const extraLlamaQuants: [string, number, number, boolean][] = [
   ["Q3_K_M", 12, 551, false],
   ["Q4_0", 2, 638, false],
   ["Q5_K_M", 17, 783, false],
@@ -473,7 +473,7 @@ function llamaRepo(): MockRepo {
       status: "partial",
       last_synced_at: iso(3 * HOUR),
       update_available: false,
-      selection: { quants: ["Q4_K_M"] },
+      selection: { quants: ["Q4_K_M", "F16"] },
       track: true,
       track_ref: "main",
       schedule: "0 */6 * * *",
