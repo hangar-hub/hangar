@@ -18,6 +18,18 @@ import { type RepoRef, repoKey, repoPathParams, useRefs, useRepo } from "../repo
 import { UploadPanel } from "../upload/UploadPanel";
 import { Breadcrumbs, RefPicker, ZipButton } from "./common";
 
+/**
+ * The size of a tree entry. A folder shows the total of the files below it,
+ * and how much of it is in the Arsenal when that is less; a folder too large
+ * to sum shows Unknown.
+ */
+export function sizeLabel(e: TreeEntry): string {
+  if (e.type !== "directory") return formatBytes(e.size);
+  if (e.held_size === undefined) return "Unknown";
+  if (e.held_size < e.size) return `${formatBytes(e.held_size)} of ${formatBytes(e.size)}`;
+  return formatBytes(e.size);
+}
+
 function toBase64(text: string): string {
   const bytes = new TextEncoder().encode(text);
   let bin = "";
@@ -239,10 +251,8 @@ export function TreePage({
     {
       key: "size",
       header: "Size",
-      className: "w-28 text-right max-md:text-left",
-      cell: (e) => (
-        <span className="tabular font-mono text-xs text-muted">{formatBytes(e.size)}</span>
-      ),
+      className: "w-44 text-right max-md:text-left",
+      cell: (e) => <span className="tabular font-mono text-xs text-muted">{sizeLabel(e)}</span>,
     },
     {
       key: "commit",

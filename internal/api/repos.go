@@ -864,14 +864,17 @@ func (a *ReposAPI) tree(w http.ResponseWriter, r *http.Request, pType gen.RepoTy
 		return
 	}
 	scans := a.d.scanStatuses(r.Context(), rp, sha, entries)
-	var sizes map[string]int64
+	var sizes map[string]dirSize
 	if recursive == nil || !*recursive {
 		sizes = a.dirSizes(r, rp, sha, entry.Path, entries)
 	}
 	for _, e := range entries {
 		te := gen.TreeEntry{Path: e.Path, Type: gen.TreeEntryType(e.Type), Size: e.Size, Oid: e.OID, Present: e.Present}
 		if e.Type == model.EntryDirectory {
-			te.Size = sizes[e.Path]
+			te.Size = 0
+			if s, ok := sizes[e.Path]; ok {
+				te.Size, te.HeldSize = s.total, &s.held
+			}
 		}
 		if e.LFS != nil {
 			te.Lfs = &struct {
@@ -892,18 +895,22 @@ func (a *ReposAPI) tree(w http.ResponseWriter, r *http.Request, pType gen.RepoTy
 	httpx.WriteJSON(w, r, http.StatusOK, out)
 }
 
-// maxDirSizeEntries caps the recursive listing that dirSizes reads. A larger
-// directory lists its folders with size 0, as the Hub API does.
-const maxDirSizeEntries = 100_000
+// maxDirSizeEntries caps the recursive listing that dirSizes reads. The
+// folders of a larger directory have no sizes.
+var maxDirSizeEntries = 100_000
 
-// dirSizes returns the total size of the files below each directory in
-// entries, a listing of dir, keyed by directory path. For LFS files it
-// counts the object size, whether or not the object is in the Arsenal.
-func (a *ReposAPI) dirSizes(r *http.Request, rp *repo.Repo, sha model.CommitSHA, dir string, entries []model.Entry) map[string]int64 {
-	sizes := map[string]int64{}
+// dirSize is the size of the files below a directory: all of them, and
+// those in the Arsenal.
+type dirSize struct{ total, held int64 }
+
+// dirSizes returns the sizes of the files below each directory in entries,
+// a listing of dir, keyed by directory path. For LFS files it counts the
+// object size. It returns nil when dir is too large to sum.
+func (a *ReposAPI) dirSizes(r *http.Request, rp *repo.Repo, sha model.CommitSHA, dir string, entries []model.Entry) map[string]dirSize {
+	sizes := map[string]dirSize{}
 	for _, e := range entries {
 		if e.Type == model.EntryDirectory {
-			sizes[e.Path] = 0
+			sizes[e.Path] = dirSize{}
 		}
 	}
 	if len(sizes) == 0 {
@@ -914,7 +921,7 @@ func (a *ReposAPI) dirSizes(r *http.Request, rp *repo.Repo, sha model.CommitSHA,
 		if err != nil && r.Context().Err() == nil {
 			a.d.Log.WarnContext(r.Context(), "could not list a directory for folder sizes", "repo.id", rp.ID.String(), "error", err.Error())
 		}
-		return map[string]int64{}
+		return nil
 	}
 	prefix := ""
 	if dir != "" {
@@ -928,7 +935,12 @@ func (a *ReposAPI) dirSizes(r *http.Request, rp *repo.Repo, sha model.CommitSHA,
 		if !nested {
 			continue
 		}
-		sizes[prefix+top] += e.Size
+		s := sizes[prefix+top]
+		s.total += e.Size
+		if e.Present {
+			s.held += e.Size
+		}
+		sizes[prefix+top] = s
 	}
 	return sizes
 }
