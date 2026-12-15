@@ -424,10 +424,16 @@ func (s *Service) startUpload(ctx context.Context, src fileSource) (*repo.Upload
 	}
 }
 
+// progressSink receives progress reports: a running Job's jobs.Progress,
+// or a pendingProgress for a Pull-through transfer.
+type progressSink interface {
+	Report(ctx context.Context, u jobs.ProgressUpdate) error
+}
+
 // progressReporter throttles progress reports to one a second and keeps
 // a rate over the last few seconds.
 type progressReporter struct {
-	prog  jobs.Progress
+	prog  progressSink
 	path  string
 	total int64
 	now   func() time.Time
@@ -439,7 +445,7 @@ type progressReporter struct {
 	rate     float64
 }
 
-func newProgressReporter(prog jobs.Progress, path string, total int64, now func() time.Time) *progressReporter {
+func newProgressReporter(prog progressSink, path string, total int64, now func() time.Time) *progressReporter {
 	return &progressReporter{prog: prog, path: path, total: total, now: now, last: now()}
 }
 

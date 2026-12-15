@@ -340,6 +340,9 @@ func (pt *PullThrough) holdBackup(ctx context.Context, jobID jobs.JobID) (stop f
 func (pt *PullThrough) transfer(ctx context.Context, r *repo.Repo, src fileSource, t *transfer, backup jobs.JobID) {
 	s := pt.s
 	stop := pt.holdBackup(ctx, backup)
+	// The transfer is not a Job, so it reports its progress on the backup
+	// Job, which is the Job the UI shows for this file.
+	pr := newProgressReporter(pendingProgress{q: s.opts.Queue, id: backup}, src.path, src.size, s.opts.Now)
 	err := func() error {
 		defer stop()
 		rc, err := s.open(ctx, src, 0)
@@ -347,14 +350,19 @@ func (pt *PullThrough) transfer(ctx context.Context, r *repo.Repo, src fileSourc
 			return err
 		}
 		defer func() { _ = rc.Close() }()
-		body := io.TeeReader(s.meter(ctx, rc, src.up.Name, nil), t)
+		pr.flush(ctx, true)
+		body := io.TeeReader(s.meter(ctx, rc, src.up.Name, func(n int) { pr.add(ctx, int64(n)) }), t)
 		if _, err := s.opts.LFS.Ingest(ctx, src.oid, src.size, body); err != nil {
 			return err
 		}
+		pr.flush(ctx, true)
 		return s.opts.Repos.SetLFSPresence(ctx, r.ID, []repo.LFSRef{{OID: src.oid, Size: src.size, Present: true}})
 	}()
 	if err != nil {
 		s.log.WarnContext(ctx, "pull-through transfer failed", "repo", r.ID.Path(), "path", src.path, "error", err.Error())
+		// Clear the rate, so the UI shows no time left for a stopped transfer.
+		_ = s.opts.Queue.SetProgress(ctx, backup, jobs.ProgressUpdate{BytesTotal: src.size, FilesTotal: 1,
+			Message: "The transfer stopped. The Pull starts again shortly."})
 		s.countFile(ctx, src.up.Name, "failed")
 	} else {
 		s.countFile(ctx, src.up.Name, "ok")
@@ -366,6 +374,17 @@ func (pt *PullThrough) transfer(ctx context.Context, r *repo.Repo, src fileSourc
 		})
 	}
 	t.finish(err)
+}
+
+// pendingProgress reports a Pull-through transfer's progress on its
+// pending backup Job.
+type pendingProgress struct {
+	q  jobs.Queue
+	id jobs.JobID
+}
+
+func (p pendingProgress) Report(ctx context.Context, u jobs.ProgressUpdate) error {
+	return p.q.SetProgress(ctx, p.id, u)
 }
 
 // afterTransfer returns a reader that waits for the object to be stored
