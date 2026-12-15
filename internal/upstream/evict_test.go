@@ -163,3 +163,27 @@ func TestSyncKeepsEvictedFilesOut(t *testing.T) {
 		require.False(t, got["Tiny-Q8_0-00002-of-00002.gguf"])
 	})
 }
+
+// TestMirrorSaveDoesNotDropAConcurrentPull saves a selection worked out from
+// a Mirror whose selection has changed since, as when a Pull finishes in
+// between: the save is refused instead of dropping that Pull's files.
+func TestMirrorSaveDoesNotDropAConcurrentPull(t *testing.T) {
+	forEachDB(t, func(t *testing.T, d *db.DB) {
+		e := newEnv(t, d, upstreamtest.HarnessOptions{})
+		alice := e.User("alice")
+		r, _ := tinyGGUF(t, e, alice, upstream.Selection{Quants: []string{"Q4_K_M"}})
+		stale, _, err := e.Service.Mirror(e.Ctx, r)
+		require.NoError(t, err)
+		id, err := e.Service.PullMore(e.Ctx, alice, r, upstream.Selection{Quants: []string{"Q8_0"}}, "", true)
+		require.NoError(t, err)
+		e.Run(10)
+		require.Equal(t, jobs.StatusSucceeded, e.Job(id).Status, e.Job(id).Error)
+
+		sel := upstream.Selection{Quants: []string{"Q4_K_M"}, Include: []string{"*.md"}}
+		_, err = e.Service.SaveMirrorFrom(e.Ctx, alice, r, upstream.MirrorUpdate{Selection: &sel}, stale)
+		require.ErrorIs(t, err, upstream.ErrSelectionChanged)
+		m, _, err := e.Service.Mirror(e.Ctx, r)
+		require.NoError(t, err)
+		require.Equal(t, []string{"Q4_K_M", "Q8_0"}, m.Selection.Quants, "the Pull's quant is still selected")
+	})
+}

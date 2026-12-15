@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -175,22 +176,70 @@ func (s *Service) UpdateMirror(ctx context.Context, p model.Principal, r *repo.R
 			return nil, fmt.Errorf("%w: track_ref %q is not a branch name", ErrInvalidSelection, *u.TrackRef)
 		}
 	}
-	var gone []repo.LFSRef
-	if u.Selection != nil {
-		cur, err := s.mirrors.get(ctx, r.UUID, r.ID.Type)
-		if err != nil {
-			return nil, err
+	var (
+		m    *Mirror
+		gone []repo.LFSRef
+		err  error
+	)
+	// The evictions depend on the selection being replaced. If a Pull
+	// changes it in between, the save would drop that Pull's files from the
+	// selection, so the update starts again with the new selection.
+	for attempt := 0; ; attempt++ {
+		var cur *Mirror
+		newSel := sel
+		if u.Selection != nil {
+			if cur, err = s.mirrors.get(ctx, r.UUID, r.ID.Type); err != nil {
+				return nil, err
+			}
+			newSel = narrowed(sel, cur.Selection)
+			if gone, err = s.evictions(ctx, r, cur, newSel); err != nil {
+				return nil, err
+			}
 		}
-		sel = narrowed(sel, cur.Selection)
-		if gone, err = s.evictions(ctx, r, cur, sel); err != nil {
-			return nil, err
+		m, err = s.updateMirror(ctx, p, r, u, cur, newSel)
+		if !errors.Is(err, errSelectionChanged) || attempt == 2 {
+			break
 		}
 	}
-	m, err := s.mirrors.update(ctx, r.UUID, r.ID.Type, func(m *Mirror) error {
+	if err != nil {
+		return nil, err
+	}
+	var evictErr error
+	if len(gone) > 0 {
+		// The selection is saved: schedule its sync even if the eviction
+		// fails, and report the failure after.
+		if evictErr = s.opts.Repos.SetLFSPresence(ctx, r.ID, gone); evictErr != nil {
+			evictErr = fmt.Errorf("evict from %s: %w", r.ID.Path(), evictErr)
+			s.log.WarnContext(ctx, "could not evict files from a Mirror", "repo", r.ID.Path(), "error", evictErr.Error())
+		} else {
+			s.log.InfoContext(ctx, "files left the Arsenal of a Mirror", "repo", r.ID.Path(), "objects", len(gone))
+		}
+	}
+	if err := s.scheduleSync(ctx, r); err != nil {
+		return nil, errors.Join(err, evictErr)
+	}
+	if evictErr != nil {
+		return nil, evictErr
+	}
+	return m, nil
+}
+
+// errSelectionChanged reports that a Mirror's selection changed while
+// UpdateMirror worked out which files to evict.
+var errSelectionChanged = errors.New("the Mirror's selection changed during the update")
+
+// updateMirror saves u, with sel as the new selection when u has one. cur
+// is the Mirror that sel and its evictions were worked out from; if its
+// selection has changed since, nothing is saved.
+func (s *Service) updateMirror(ctx context.Context, p model.Principal, r *repo.Repo, u MirrorUpdate, cur *Mirror, sel Selection) (*Mirror, error) {
+	return s.mirrors.update(ctx, r.UUID, r.ID.Type, func(m *Mirror) error {
 		if m.DetachedAt != nil {
 			return ErrNotMirror
 		}
 		if u.Selection != nil {
+			if !reflect.DeepEqual(m.Selection, cur.Selection) {
+				return errSelectionChanged
+			}
 			m.Selection = sel
 		}
 		if u.Track != nil {
@@ -207,19 +256,6 @@ func (s *Service) UpdateMirror(ctx context.Context, p model.Principal, r *repo.R
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	if len(gone) > 0 {
-		if err := s.opts.Repos.SetLFSPresence(ctx, r.ID, gone); err != nil {
-			return nil, fmt.Errorf("evict from %s: %w", r.ID.Path(), err)
-		}
-		s.log.InfoContext(ctx, "files left the Arsenal of a Mirror", "repo", r.ID.Path(), "objects", len(gone))
-	}
-	if err := s.scheduleSync(ctx, r); err != nil {
-		return nil, err
-	}
-	return m, nil
 }
 
 // narrowed applies a new selection's dropped quants to old: the explicit
