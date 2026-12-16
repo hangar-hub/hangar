@@ -72,9 +72,10 @@ func (h *Handler) tree(w http.ResponseWriter, r *http.Request, ref repoRef, rev,
 		httpx.SetLinkNext(w, httpx.AbsoluteURL(h.d.Settings.PublicURL, r.URL.EscapedPath(), next))
 	}
 	sec := h.fileSecurity(r.Context(), rp, sha, expand)
+	xh := h.xetHashes(r.Context(), entries)
 	out := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, treeEntry(e, expand, sec))
+		out = append(out, treeEntry(e, expand, sec, xh))
 	}
 	httpx.WriteJSON(w, r, http.StatusOK, out)
 }
@@ -115,8 +116,9 @@ func (h *Handler) pathsInfo(w http.ResponseWriter, r *http.Request, ref repoRef,
 			return
 		}
 		sec := h.fileSecurity(r.Context(), rp, sha, expand)
+		xh := h.xetHashes(r.Context(), entries)
 		for _, e := range entries {
-			out = append(out, treeEntry(e, expand, sec))
+			out = append(out, treeEntry(e, expand, sec, xh))
 		}
 	}
 	httpx.WriteJSON(w, r, http.StatusOK, out)
@@ -163,15 +165,19 @@ func anyBool(v any) bool {
 	return false
 }
 
-// treeEntry renders one entry in the Hub's tree shape. It never has
-// xetHash (contract §8.2).
-func treeEntry(e model.Entry, expand bool, sec map[string]map[string]any) map[string]any {
+// treeEntry renders one entry in the Hub's tree shape. A present LFS file
+// with a Xet read index has its xetHash, from xh (keyed by LFS OID), so
+// huggingface_hub downloads it through Xet ("Xet downloads").
+func treeEntry(e model.Entry, expand bool, sec map[string]map[string]any, xh map[string]string) map[string]any {
 	out := map[string]any{"type": string(e.Type), "oid": e.OID, "size": e.Size, "path": e.Path}
 	if e.Type == model.EntryDirectory {
 		out["size"] = 0
 	}
 	if e.LFS != nil {
 		out["lfs"] = map[string]any{"oid": e.LFS.OID, "size": e.LFS.Size, "pointerSize": e.LFS.PointerSize}
+		if hash, ok := xh[e.LFS.OID]; ok && e.Present {
+			out["xetHash"] = hash
+		}
 	}
 	if expand {
 		if e.LastCommit != nil {
@@ -255,4 +261,28 @@ func boolString(b bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+// xetHashes returns the Xet file hashes of the present LFS files among
+// entries that have a read index, keyed by LFS OID. It returns nil when Xet
+// downloads are off or the lookup fails; the files then download over HTTP.
+func (h *Handler) xetHashes(ctx context.Context, entries []model.Entry) map[string]string {
+	if h.d.XetReader == nil {
+		return nil
+	}
+	var oids []string
+	for _, e := range entries {
+		if e.LFS != nil && e.Present {
+			oids = append(oids, e.LFS.OID)
+		}
+	}
+	if len(oids) == 0 {
+		return nil
+	}
+	out, err := h.d.XetReader.FileHashes(ctx, oids)
+	if err != nil {
+		h.log.WarnContext(ctx, "could not look up Xet file hashes", "error", err)
+		return nil
+	}
+	return out
 }

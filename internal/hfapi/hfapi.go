@@ -123,6 +123,9 @@ type Deps struct {
 	Index       index.Indexer
 	Scan        scan.Scanner
 	Xet         xet.Ingestor
+	// XetReader serves Xet downloads: xet-read-token, X-Xet-Hash and
+	// xetHash. Nil turns them off (xet.download_min_size 0).
+	XetReader   xet.Reader
 	Viewer      datasets.Viewer
 	Devices     auth.DeviceFlow
 	PullThrough PullThrough

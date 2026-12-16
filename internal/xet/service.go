@@ -58,6 +58,13 @@ type Options struct {
 	// Limits bound the work one shard can cause. Zero fields take their
 	// defaults (Limits.WithDefaults); MaxFileSize is xet.max_file_size.
 	Limits Limits
+	// DownloadMinSize is xet.download_min_size: LFS objects of at least
+	// this many bytes get a read index and download through Xet. Zero
+	// turns Xet downloads off.
+	DownloadMinSize int64
+	// Downloads enforces scan.block_unsafe_downloads on Xet downloads,
+	// as on every other download path. Nil never blocks.
+	Downloads DownloadGate
 	// TempDir is where xorb bodies are spooled while they are verified.
 	// Empty means the system temporary directory.
 	TempDir string
@@ -79,13 +86,14 @@ func OptionsFromConfig(c *config.Config) (Options, error) {
 		return Options{}, fmt.Errorf("xet: decode security.instance_key: %w", err)
 	}
 	return Options{
-		InstanceKey:   key,
-		CASURL:        c.CASURL(),
-		TokenTTL:      c.Xet.TokenTTL,
-		XorbRetention: c.Xet.XorbRetention,
-		Reject:        c.HFAPI.Xet == config.XetReject,
-		Limits:        Limits{MaxFileSize: int64(c.Xet.MaxFileSize)},
-		TempDir:       os.TempDir(),
+		InstanceKey:     key,
+		CASURL:          c.CASURL(),
+		TokenTTL:        c.Xet.TokenTTL,
+		XorbRetention:   c.Xet.XorbRetention,
+		Reject:          c.HFAPI.Xet == config.XetReject,
+		Limits:          Limits{MaxFileSize: int64(c.Xet.MaxFileSize)},
+		DownloadMinSize: int64(c.Xet.DownloadMinSize),
+		TempDir:         os.TempDir(),
 	}, nil
 }
 
@@ -106,6 +114,11 @@ type Service struct {
 	tracer    trace.Tracer
 	log       *slog.Logger
 	now       func() time.Time
+	// downloadMinSize is xet.download_min_size (index_job.go).
+	downloadMinSize int64
+	downloads       DownloadGate
+	// readIndexes caches read index headers (read.go).
+	readIndexes readIndexCache
 }
 
 var _ Ingestor = (*Service)(nil)
@@ -136,6 +149,7 @@ func New(o Options) (*Service, error) {
 		db: o.DB, blobs: o.Blobs, lfs: o.LFS, signer: signer, casURL: strings.TrimRight(o.CASURL, "/"),
 		ttl: o.TokenTTL, retention: o.XorbRetention, reject: o.Reject, skew: o.ClockSkew, tempDir: o.TempDir,
 		limits: o.Limits.WithDefaults(), inst: o.Instruments, tracer: o.Tracer, log: o.Log, now: o.Now,
+		downloadMinSize: o.DownloadMinSize, downloads: o.Downloads,
 	}
 	if s.ttl <= 0 {
 		s.ttl = DefaultTokenTTL

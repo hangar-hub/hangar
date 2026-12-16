@@ -15,6 +15,12 @@ licences:
   MIT License, Copyright (c) 2018 Daniel Miessler.
   See internal/auth/common_passwords_LICENSE.txt.
 
+- The gear hash table in internal/xet/geartable.go, DEFAULT_TABLE of the
+  Rust crate gearhash 0.1.4, https://github.com/srijs/rust-gearhash, which
+  xet-core uses for content-defined chunking.
+  MIT License (or Apache-2.0), Copyright (c) 2019 Sam Rijs and contributors.
+  See internal/xet/geartable_LICENSE.txt.
+
 - Go modules listed in go.mod, and npm packages listed in ui/package.json
   and ui/pnpm-lock.yaml, each under its own licence. Release archives and
   container images include an SPDX software bill of materials that lists

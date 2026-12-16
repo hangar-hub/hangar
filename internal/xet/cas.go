@@ -8,11 +8,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/hangar-hub/hangar/internal/blob"
 	"github.com/hangar-hub/hangar/internal/httpx"
 	"github.com/hangar-hub/hangar/internal/model"
 	"github.com/hangar-hub/hangar/internal/telemetry"
@@ -41,6 +46,9 @@ type HandlerOptions struct {
 	ShardQueueWait time.Duration
 	// Log receives errors; nil discards them.
 	Log *slog.Logger
+	// Reader serves Xet downloads (read.go); nil turns the download
+	// endpoints off.
+	Reader Reader
 }
 
 // Handler serves the Xet CAS upload endpoints (03-hf-api.md "Xet"):
@@ -51,6 +59,13 @@ type HandlerOptions struct {
 //	POST {prefix}/v2/shards                  NDJSON progress with heartbeats
 //	POST /v1/telemetry                       200, body discarded
 //
+// and, with a Reader, the download endpoints:
+//
+//	GET  {prefix}/v1/reconstructions/{hash}  the file's terms and xorb URLs
+//	GET  {prefix}/v1/xorb-data/{oid}/{n}     a virtual xorb, signed URL
+//
+// /v2/reconstructions answers 404, so hf_xet falls back to v1.
+//
 // It authenticates every call with the CAS token itself, so it must be
 // mounted where Hub authentication does not reject CAS tokens. Bodies are
 // bounded as they are read (MaxXorbSize, MaxShardSize). A shard upload
@@ -60,6 +75,7 @@ type HandlerOptions struct {
 // process.
 type Handler struct {
 	ing       Ingestor
+	rd        Reader
 	prefix    string
 	heartbeat time.Duration
 	slots     *ingestSlots
@@ -76,7 +92,7 @@ func NewHandler(ing Ingestor, o HandlerOptions) (*Handler, error) {
 	if err != nil || u.Host == "" {
 		return nil, fmt.Errorf("xet: CAS URL %q is not an absolute URL", o.CASURL)
 	}
-	h := &Handler{ing: ing, prefix: strings.TrimRight(u.EscapedPath(), "/"), heartbeat: o.Heartbeat, log: o.Log}
+	h := &Handler{ing: ing, rd: o.Reader, prefix: strings.TrimRight(u.EscapedPath(), "/"), heartbeat: o.Heartbeat, log: o.Log}
 	if h.heartbeat <= 0 {
 		h.heartbeat = DefaultHeartbeat
 	}
@@ -121,6 +137,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.route(w, r, "/v1/shards", http.MethodPost, true, h.shardV1)
 	case len(segs) == 2 && segs[0] == "v2" && segs[1] == "shards":
 		h.route(w, r, "/v2/shards", http.MethodPost, true, h.shardV2)
+	case h.rd != nil && len(segs) == 3 && segs[0] == "v1" && segs[1] == "reconstructions":
+		h.route(w, r, "/v1/reconstructions/{hash}", http.MethodGet, false, func(w http.ResponseWriter, r *http.Request, c *Claims) {
+			h.reconstruction(w, r, c, segs[2])
+		})
+	case h.rd != nil && len(segs) == 4 && segs[0] == "v1" && segs[1] == "xorb-data":
+		h.xorbData(w, r, segs[2], segs[3])
 	default:
 		httpx.WriteError(w, r, http.StatusNotFound, "", "Not found.")
 	}
@@ -151,9 +173,12 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, route, method st
 		return
 	}
 	httpx.SetRepo(r.Context(), c.Repo)
-	httpx.SetPrincipal(r.Context(), model.Principal{
-		Kind: model.PrincipalUser, UserID: c.UserID, Username: c.Username, Method: model.AuthXet,
-	})
+	p := model.Principal{Kind: model.PrincipalUser, UserID: c.UserID, Username: c.Username, Method: model.AuthXet}
+	if c.UserID == uuid.Nil {
+		// A read token issued to an anonymous reader of a public Repo.
+		p = model.Principal{Kind: model.PrincipalAnonymous, Method: model.AuthXet}
+	}
+	httpx.SetPrincipal(r.Context(), p)
 	fn(w, r, c)
 }
 
@@ -175,6 +200,12 @@ func (h *Handler) status(err error) (int, string) {
 			return http.StatusRequestEntityTooLarge, "The upload is too large: " + detail + "."
 		}
 		return http.StatusRequestEntityTooLarge, "The upload is too large."
+	case errors.Is(err, ErrBlocked):
+		return http.StatusForbidden, strings.TrimPrefix(err.Error(), ErrBlocked.Error()+": ")
+	case errors.Is(err, ErrUnknownFile):
+		return http.StatusNotFound, "File not found."
+	case errors.Is(err, ErrRangeNotSatisfiable):
+		return http.StatusRequestedRangeNotSatisfiable, "The requested range is not satisfiable."
 	case errors.Is(err, ErrBadXorb), errors.Is(err, ErrBadShard):
 		return http.StatusBadRequest, strings.TrimPrefix(err.Error(), "xet: ")
 	default:
@@ -368,4 +399,105 @@ func (h *Handler) telemetry(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxTelemetryBody))
 	w.WriteHeader(http.StatusOK)
+}
+
+// reconstruction serves GET {prefix}/v1/reconstructions/{hash}: how to
+// rebuild the file, or the range the Range header names, from virtual
+// xorbs.
+func (h *Handler) reconstruction(w http.ResponseWriter, r *http.Request, c *Claims, hash string) {
+	rec, err := h.rd.Reconstruct(r.Context(), c, hash, parseByteRange(r.Header.Get("Range")))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, r, http.StatusOK, rec)
+}
+
+// xorbData serves GET {prefix}/v1/xorb-data/{oid}/{n}?e=&s=: bytes of a
+// virtual xorb. hf_xet sends no token to xorb URLs, so the URL is signed;
+// a bad or expired signature gets 403, after which hf_xet asks for the
+// reconstruction again.
+func (h *Handler) xorbData(w http.ResponseWriter, r *http.Request, oid, n string) {
+	httpx.SetRoute(r.Context(), h.prefix+"/v1/xorb-data/{oid}/{n}")
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", http.MethodGet)
+		httpx.WriteError(w, r, http.StatusMethodNotAllowed, "", "Method not allowed.")
+		return
+	}
+	q := r.URL.Query()
+	xorb, err1 := strconv.Atoi(n)
+	exp, err2 := strconv.ParseInt(q.Get("e"), 10, 64)
+	if err1 != nil || err2 != nil || !model.IsSHA256(oid) {
+		httpx.WriteError(w, r, http.StatusNotFound, "", "Not found.")
+		return
+	}
+	rng := parseByteRange(r.Header.Get("Range"))
+	rc, got, total, err := h.rd.OpenXorbData(r.Context(), XorbRef{OID: oid, Xorb: xorb, Expires: exp, Sig: q.Get("s")}, rng)
+	if err != nil {
+		if errors.Is(err, ErrInvalidToken) {
+			httpx.WriteError(w, r, http.StatusForbidden, "", "The xorb URL is invalid or has expired.")
+			return
+		}
+		if errors.Is(err, ErrRangeNotSatisfiable) {
+			w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(total, 10))
+		}
+		h.fail(w, r, err)
+		return
+	}
+	defer func() { _ = rc.Close() }()
+	hdr := w.Header()
+	hdr.Set("Content-Type", "application/octet-stream")
+	hdr.Set("Accept-Ranges", "bytes")
+	hdr.Set("Content-Length", strconv.FormatInt(got.End-got.Start+1, 10))
+	status := http.StatusOK
+	if rng != nil {
+		hdr.Set("Content-Range", "bytes "+strconv.FormatInt(got.Start, 10)+"-"+strconv.FormatInt(got.End, 10)+"/"+strconv.FormatInt(total, 10))
+		status = http.StatusPartialContent
+	}
+	w.WriteHeader(status)
+	if r.Method == http.MethodHead {
+		return
+	}
+	if _, err := io.Copy(w, rc); err != nil && r.Context().Err() == nil {
+		h.log.WarnContext(r.Context(), "xorb download interrupted", "oid", oid, "xorb", xorb, "error", err)
+	}
+}
+
+// parseByteRange parses a Range header of one byte range. It returns nil,
+// so the whole body is sent, for no header and for one it cannot parse or
+// that names several ranges (RFC 9110 section 14.2 lets a server ignore
+// them). A suffix range, bytes=-N, has Start -N.
+func parseByteRange(v string) *blob.Range {
+	spec, ok := strings.CutPrefix(strings.TrimSpace(v), "bytes=")
+	if !ok || strings.Contains(spec, ",") {
+		return nil
+	}
+	a, b, ok := strings.Cut(spec, "-")
+	if !ok {
+		return nil
+	}
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == "" {
+		n, err := strconv.ParseInt(b, 10, 64)
+		if err != nil || n < 0 {
+			return nil
+		}
+		if n == 0 {
+			// bytes=-0 asks for no bytes: not satisfiable.
+			return &blob.Range{Start: math.MaxInt64, End: -1}
+		}
+		return &blob.Range{Start: -n, End: -1}
+	}
+	start, err := strconv.ParseInt(a, 10, 64)
+	if err != nil || start < 0 {
+		return nil
+	}
+	end := int64(-1)
+	if b != "" {
+		if end, err = strconv.ParseInt(b, 10, 64); err != nil || end < start {
+			return nil
+		}
+	}
+	return &blob.Range{Start: start, End: end}
 }

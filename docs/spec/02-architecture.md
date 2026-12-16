@@ -192,6 +192,7 @@ git/<repo-uuid>/...                          git data; layout set in 04-git.md
 uploads/<upload-uuid>/part-<n>               multipart staging (fs backend only)
 tmp/<uuid>                                   streaming staging, swept after 24 hours
 xet/xorbs/<hash>                             Xet xorbs, kept for xet.xorb_retention
+xet/index/<oid>                              Xet read indexes of large LFS objects
 avatars/<namespace-uuid>                     avatars
 exports/<job-uuid>.zip                       generated zips, swept after 24 hours
 ```

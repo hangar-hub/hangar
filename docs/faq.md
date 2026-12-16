@@ -29,7 +29,7 @@ For your tools, yes: you set `HF_ENDPOINT` to Hangar, as you would to hf-mirror.
 
 ### Does Hangar run models?
 
-No. Hangar is a model storage server, not an inference server: it stores and serves files. Run models with the tools you already use, such as `transformers`, vLLM, Ollama or LM Studio, and point them at Hangar for the weights. Spaces, the Inference API, Hugging Face Jobs, Buckets and kernels, SSH git and Xet downloads are out of scope.
+No. Hangar is a model storage server, not an inference server: it stores and serves files. Run models with the tools you already use, such as `transformers`, vLLM, Ollama or LM Studio, and point them at Hangar for the weights. Spaces, the Inference API, Hugging Face Jobs, Buckets and kernels and SSH git are out of scope.
 
 ### Is there a hosted version?
 

@@ -196,7 +196,7 @@ func protocolHandler(ctx context.Context, in *instance, health *httpx.Health, vi
 	})
 
 	casURL := in.casURL
-	cas, err := xet.NewHandler(in.xet, xet.HandlerOptions{CASURL: casURL, Log: in.log})
+	cas, err := xet.NewHandler(in.xet, xet.HandlerOptions{CASURL: casURL, Log: in.log, Reader: in.xetReader()})
 	if err != nil {
 		return nil, err
 	}
