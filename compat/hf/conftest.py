@@ -129,7 +129,7 @@ def _build_and_start(workdir: Path) -> Hub:
             proc.wait()
         raise
     return Hub(
-        info["endpoint"], info["tokens"], info["org"], info["backend"], info["multipart_threshold"], proc, workdir
+        info["endpoint"], info["tokens"], info["org"], info["backend"], info["multipart_threshold"], process=proc, workdir=workdir
     )
 
 
