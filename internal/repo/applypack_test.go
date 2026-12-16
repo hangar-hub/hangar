@@ -384,3 +384,39 @@ func TestCachesRebuildFromGit(t *testing.T) {
 			NewOID: model.GitBlobID([]byte("a2")), OldSize: 1, NewSize: 2}}, diff)
 	})
 }
+
+// TestMirrorPackKeepsEvictedFilesOut applies a Mirror pack that carries the
+// pointer of a file the Mirror evicted, as a force-pushed Upstream does: the
+// object is still stored during the grace period, but the file stays out of
+// the Arsenal, because the Mirror's selection decides what it holds.
+func TestMirrorPackKeepsEvictedFilesOut(t *testing.T) {
+	forEach(t, func(t *testing.T, e *env) {
+		alice := e.addUser("alice")
+		src := model.RepoID{Type: model.RepoTypeModel, Namespace: "alice", Name: "upstream"}
+		e.create(repo.CreateParams{ID: src, Actor: alice})
+		w := e.clone(src)
+		weights := []byte("q8 weights")
+		ptr := model.LFSPointer{OID: sha256Hex(weights), Size: int64(len(weights))}
+		_, err := e.lfs.Ingest(e.ctx, ptr.OID, ptr.Size, bytes.NewReader(weights))
+		require.NoError(t, err)
+		w.write("m-Q8.gguf", string(ptr.Bytes()))
+		tip := w.commit("add quant")
+
+		mid := model.RepoID{Type: model.RepoTypeModel, Namespace: "alice", Name: "mirror"}
+		e.create(repo.CreateParams{ID: mid, Actor: alice, Mirror: true})
+		require.NoError(t, e.svc.ApplyPack(e.ctx, repo.ApplyPackParams{Repo: mid, Source: repo.SourceMirror, Actor: model.System(),
+			Pack: bytes.NewReader(w.pack(tip)), Updates: []repo.RefUpdate{{Name: "refs/heads/main", New: tip}}}))
+		refs, err := e.svc.LFSRefs(e.ctx, mid, []string{ptr.OID})
+		require.NoError(t, err)
+		require.True(t, refs[ptr.OID].Present, "a stored object counts as held")
+
+		require.NoError(t, e.svc.SetLFSPresence(e.ctx, mid, []repo.LFSRef{{OID: ptr.OID, Size: ptr.Size, Present: false}}))
+		w.write("README.md", "rewritten")
+		next := w.commit("rewrite")
+		require.NoError(t, e.svc.ApplyPack(e.ctx, repo.ApplyPackParams{Repo: mid, Source: repo.SourceMirror, Actor: model.System(),
+			Pack: bytes.NewReader(w.pack(next)), Updates: []repo.RefUpdate{{Name: "refs/heads/main", Old: tip, New: next}}}))
+		refs, err = e.svc.LFSRefs(e.ctx, mid, []string{ptr.OID})
+		require.NoError(t, err)
+		require.False(t, refs[ptr.OID].Present, "an evicted file stays out of the Arsenal")
+	})
+}

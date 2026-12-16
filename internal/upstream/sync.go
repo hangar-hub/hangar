@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 
 	"github.com/hangar-hub/hangar/internal/auth"
+	"github.com/hangar-hub/hangar/internal/index"
 	"github.com/hangar-hub/hangar/internal/jobs"
 	"github.com/hangar-hub/hangar/internal/model"
 	"github.com/hangar-hub/hangar/internal/repo"
@@ -149,7 +152,9 @@ type MirrorUpdate struct {
 
 // UpdateMirror changes a Mirror's settings; the caller needs pull_mirror.
 // Turning tracking on makes the caller the user whose upstream token
-// syncs use.
+// syncs use. A new selection replaces the old one: the paths of quants it
+// drops go too, and the files that the old selection took and the new one
+// does not leave the Arsenal (see evictions).
 func (s *Service) UpdateMirror(ctx context.Context, p model.Principal, r *repo.Repo, u MirrorUpdate) (*Mirror, error) {
 	if err := s.canPullInto(ctx, p, r); err != nil {
 		return nil, err
@@ -171,11 +176,70 @@ func (s *Service) UpdateMirror(ctx context.Context, p model.Principal, r *repo.R
 			return nil, fmt.Errorf("%w: track_ref %q is not a branch name", ErrInvalidSelection, *u.TrackRef)
 		}
 	}
-	m, err := s.mirrors.update(ctx, r.UUID, r.ID.Type, func(m *Mirror) error {
+	var (
+		m    *Mirror
+		gone []repo.LFSRef
+		err  error
+	)
+	// The evictions depend on the selection being replaced. If a Pull
+	// changes it in between, the save would drop that Pull's files from the
+	// selection, so the update starts again with the new selection.
+	for attempt := 0; ; attempt++ {
+		var cur *Mirror
+		newSel := sel
+		if u.Selection != nil {
+			if cur, err = s.mirrors.get(ctx, r.UUID, r.ID.Type); err != nil {
+				return nil, err
+			}
+			newSel = narrowed(sel, cur.Selection)
+			if gone, err = s.evictions(ctx, r, cur, newSel); err != nil {
+				return nil, err
+			}
+		}
+		m, err = s.updateMirror(ctx, p, r, u, cur, newSel)
+		if !errors.Is(err, errSelectionChanged) || attempt == 2 {
+			break
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	var evictErr error
+	if len(gone) > 0 {
+		// The selection is saved: schedule its sync even if the eviction
+		// fails, and report the failure after.
+		if evictErr = s.opts.Repos.SetLFSPresence(ctx, r.ID, gone); evictErr != nil {
+			evictErr = fmt.Errorf("evict from %s: %w", r.ID.Path(), evictErr)
+			s.log.WarnContext(ctx, "could not evict files from a Mirror", "repo", r.ID.Path(), "error", evictErr.Error())
+		} else {
+			s.log.InfoContext(ctx, "files left the Arsenal of a Mirror", "repo", r.ID.Path(), "objects", len(gone))
+		}
+	}
+	if err := s.scheduleSync(ctx, r); err != nil {
+		return nil, errors.Join(err, evictErr)
+	}
+	if evictErr != nil {
+		return nil, evictErr
+	}
+	return m, nil
+}
+
+// errSelectionChanged reports that a Mirror's selection changed while
+// UpdateMirror worked out which files to evict.
+var errSelectionChanged = errors.New("the Mirror's selection changed during the update")
+
+// updateMirror saves u, with sel as the new selection when u has one. cur
+// is the Mirror that sel and its evictions were worked out from; if its
+// selection has changed since, nothing is saved.
+func (s *Service) updateMirror(ctx context.Context, p model.Principal, r *repo.Repo, u MirrorUpdate, cur *Mirror, sel Selection) (*Mirror, error) {
+	return s.mirrors.update(ctx, r.UUID, r.ID.Type, func(m *Mirror) error {
 		if m.DetachedAt != nil {
 			return ErrNotMirror
 		}
 		if u.Selection != nil {
+			if !reflect.DeepEqual(m.Selection, cur.Selection) {
+				return errSelectionChanged
+			}
 			m.Selection = sel
 		}
 		if u.Track != nil {
@@ -192,13 +256,104 @@ func (s *Service) UpdateMirror(ctx context.Context, p model.Principal, r *repo.R
 		}
 		return nil
 	})
+}
+
+// narrowed applies a new selection's dropped quants to old: the explicit
+// paths of GGUF files of a quant that old has and sel does not go too
+// (Pull-through adds each file it fetches as a path, so without this,
+// clearing a quant would keep the files fetched that way). A selection that
+// loses its last quant this way takes no files, not every file.
+func narrowed(sel, old Selection) Selection {
+	dropped := map[string]bool{}
+	for _, q := range old.Quants {
+		if !slices.Contains(sel.Quants, q) {
+			dropped[q] = true
+		}
+	}
+	if len(dropped) == 0 {
+		return sel
+	}
+	sel.Paths = slices.DeleteFunc(slices.Clone(sel.Paths), func(p string) bool {
+		return strings.HasSuffix(strings.ToLower(p), ".gguf") && dropped[index.QuantName(p)]
+	})
+	if len(sel.Paths) == 0 {
+		sel.Paths = nil
+	}
+	if len(sel.Quants) == 0 && sel.All() {
+		sel.None = true
+	}
+	return sel
+}
+
+// evictions returns the LFS files that the Mirror's old selection takes and
+// sel does not, at its last synced Commit (or its tracked branch before the
+// first sync), and that the Mirror holds. An object that a file sel takes
+// also uses stays. Files at other Commits, such as a Parquet export, are
+// not considered. Garbage collection deletes an evicted object once no Repo
+// holds it and the grace period has passed, counted from the eviction.
+func (s *Service) evictions(ctx context.Context, r *repo.Repo, m *Mirror, sel Selection) ([]repo.LFSRef, error) {
+	if sel.All() || m.Selection.None {
+		return nil, nil
+	}
+	commit := m.LastSyncedCommit
+	if commit == "" {
+		ref := m.TrackRef
+		if ref == "" {
+			ref = r.DefaultBranch
+		}
+		var err error
+		if commit, err = s.opts.Repos.Resolve(ctx, r.ID, ref); err != nil {
+			// No Commit yet: nothing has been pulled, so nothing to evict.
+			return nil, nil //nolint:nilerr // see above
+		}
+	}
+	entries, err := s.opts.Repos.Tree(ctx, r.ID, commit, "", repo.TreeOpts{Recursive: true})
+	if err != nil {
+		return nil, fmt.Errorf("evict from %s: list files at %s: %w", r.ID.Path(), commit.Short(), err)
+	}
+	sizes := map[string]int64{}
+	for _, e := range entries {
+		if e.Type == model.EntryFile {
+			sizes[e.Path] = e.Size
+		}
+	}
+	matcherFor := func(sel Selection) (*Matcher, error) {
+		// Paths that no longer exist at the Commit select nothing here.
+		sel.Paths = slices.DeleteFunc(slices.Clone(sel.Paths), func(p string) bool { _, ok := sizes[p]; return !ok })
+		pats, err := DatasetPatterns(ctx, s.opts.Layout, r.ID, commit, sel)
+		if err != nil {
+			return nil, err
+		}
+		mt, err := NewMatcher(sel, sizes, pats)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidSelection, err)
+		}
+		return mt, nil
+	}
+	before, err := matcherFor(m.Selection)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.scheduleSync(ctx, r); err != nil {
+	after, err := matcherFor(sel)
+	if err != nil {
 		return nil, err
 	}
-	return m, nil
+	kept := map[string]bool{}
+	for _, e := range entries {
+		if e.Type == model.EntryFile && e.LFS != nil && after.Match(e.Path) {
+			kept[e.LFS.OID] = true
+		}
+	}
+	var gone []repo.LFSRef
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if e.Type != model.EntryFile || e.LFS == nil || !e.Present || kept[e.LFS.OID] || seen[e.LFS.OID] || !before.Match(e.Path) {
+			continue
+		}
+		seen[e.LFS.OID] = true
+		gone = append(gone, repo.LFSRef{OID: e.LFS.OID, Size: e.LFS.Size, Present: false})
+	}
+	return gone, nil
 }
 
 // Detach turns a Mirror into an ordinary Repo that keeps its history; the

@@ -475,7 +475,9 @@ function MirrorSettings({ repo, ref }: { repo: Repo; ref: RepoRef }) {
         <fieldset>
           <legend className="text-sm font-medium">Quants to keep</legend>
           <p className="text-xs text-muted">
-            Hangar stores quant names, so a renamed file of the same quant is still followed.
+            Hangar stores quant names, so a renamed file of the same quant is still followed. When
+            you clear a quant and save, its files leave the Arsenal, and garbage collection deletes
+            them after the grace period.
           </p>
           <div className="mt-2 flex flex-wrap gap-3">
             {quants.data.items.map((q) => (

@@ -238,5 +238,20 @@ func (s *Store) checkPackObjects(ctx context.Context, st *gitstore.Staging, row 
 			added += p.Size
 		}
 	}
+	if source == SourceMirror {
+		// A Mirror's selection decides what it holds: a file it marked not
+		// present, such as one it evicted, stays so even if another Repo
+		// still holds the object. Pulls mark selected files present.
+		absent, err := s.absentLFS(ctx, row.ID, oids)
+		if err != nil {
+			return nil, 0, nil, err
+		}
+		for i := range refs {
+			if refs[i].Present && absent[refs[i].OID] {
+				refs[i].Present = false
+				added -= refs[i].Size
+			}
+		}
+	}
 	return refs, added, commits, nil
 }
