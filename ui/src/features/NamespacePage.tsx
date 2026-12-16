@@ -66,7 +66,10 @@ function Members({ ns, canAdmin }: { ns: string; canAdmin: boolean }) {
             {m.display_name ? <span className="text-muted">{m.display_name}</span> : null}
             {m.source === "oidc" ? <Badge tone="info">From OIDC groups</Badge> : null}
             <span className="ml-auto flex items-center gap-1">
-              {canAdmin && m.source === "manual" ? (
+              {/* OIDC-sourced rows are editable too: saving a Role takes the
+                  membership over as manual on the server, and later sign-ins
+                  leave manual rows alone. */}
+              {canAdmin ? (
                 <>
                   <Select
                     aria-label={`Role of ${m.username}`}
