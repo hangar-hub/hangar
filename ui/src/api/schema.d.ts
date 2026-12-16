@@ -2225,6 +2225,8 @@ export interface components {
             /** Format: int64 */
             parameters?: number;
             quants?: string[];
+            /** @description The quants whose GGUF files are all in the arsenal. Projectors are not counted. */
+            present_quants?: string[];
             /** Format: int64 */
             context_length?: number;
             pipeline_tag?: string;
@@ -2344,8 +2346,16 @@ export interface components {
             path: string;
             /** @enum {string} */
             type: "file" | "directory";
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The file size. For a directory in a listing that is not recursive, the total size of the files below it at every depth, whether in the Arsenal or not; 0 when held_size is absent.
+             */
             size: number;
+            /**
+             * Format: int64
+             * @description For a directory in a listing that is not recursive, the total size of the files below it that are in the Arsenal. Absent for files, and for a directory too large to sum.
+             */
+            held_size?: number;
             oid: string;
             lfs?: {
                 oid: string;

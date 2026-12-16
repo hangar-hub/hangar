@@ -343,6 +343,7 @@ func (d *RepoDeps) addSummary(ctx context.Context, r *repo.Repo, sha model.Commi
 	}
 	if len(quants) > 0 {
 		s.Quants = &quants
+		s.PresentQuants = d.presentQuants(ctx, r, sha, sum.Quantisations)
 	}
 	if d.Scanner != nil {
 		if pg.scans != nil {
@@ -360,6 +361,40 @@ func (d *RepoDeps) addSummary(ctx context.Context, r *repo.Repo, sha model.Commi
 		}
 	}
 	out.Summary = &s
+}
+
+// presentQuants names the quants whose files are all present. Only a
+// Partial mirror lacks files, so only it needs to look them up.
+func (d *RepoDeps) presentQuants(ctx context.Context, r *repo.Repo, sha model.CommitSHA, quants []index.Quantisation) *[]string {
+	partial := r.Mirror && r.PresentBytes < r.SizeBytes
+	present := map[string]bool{}
+	if partial {
+		var paths []string
+		for _, q := range quants {
+			paths = append(paths, q.Files...)
+		}
+		entries, err := d.Repos.Entries(ctx, r.ID, sha, paths, false)
+		if err != nil {
+			return nil
+		}
+		for _, e := range entries {
+			present[e.Path] = e.Present
+		}
+	}
+	names := []string{}
+	for _, q := range quants {
+		held := true
+		if partial {
+			held = len(q.Files) > 0
+			for _, f := range q.Files {
+				held = held && present[f]
+			}
+		}
+		if held {
+			names = append(names, q.Name)
+		}
+	}
+	return &names
 }
 
 func limitOf(l *gen.Limit) (int, error) {
@@ -829,8 +864,18 @@ func (a *ReposAPI) tree(w http.ResponseWriter, r *http.Request, pType gen.RepoTy
 		return
 	}
 	scans := a.d.scanStatuses(r.Context(), rp, sha, entries)
+	var sizes map[string]dirSize
+	if recursive == nil || !*recursive {
+		sizes = a.dirSizes(r, rp, sha, entry.Path, entries)
+	}
 	for _, e := range entries {
 		te := gen.TreeEntry{Path: e.Path, Type: gen.TreeEntryType(e.Type), Size: e.Size, Oid: e.OID, Present: e.Present}
+		if e.Type == model.EntryDirectory {
+			te.Size = 0
+			if s, ok := sizes[e.Path]; ok {
+				te.Size, te.HeldSize = s.total, &s.held
+			}
+		}
 		if e.LFS != nil {
 			te.Lfs = &struct {
 				Oid         string `json:"oid"`
@@ -848,6 +893,56 @@ func (a *ReposAPI) tree(w http.ResponseWriter, r *http.Request, pType gen.RepoTy
 		out.Items = append(out.Items, te)
 	}
 	httpx.WriteJSON(w, r, http.StatusOK, out)
+}
+
+// maxDirSizeEntries caps the recursive listing that dirSizes reads. The
+// folders of a larger directory have no sizes.
+var maxDirSizeEntries = 100_000
+
+// dirSize is the size of the files below a directory: all of them, and
+// those in the Arsenal.
+type dirSize struct{ total, held int64 }
+
+// dirSizes returns the sizes of the files below each directory in entries,
+// a listing of dir, keyed by directory path. For LFS files it counts the
+// object size. It returns nil when dir is too large to sum.
+func (a *ReposAPI) dirSizes(r *http.Request, rp *repo.Repo, sha model.CommitSHA, dir string, entries []model.Entry) map[string]dirSize {
+	sizes := map[string]dirSize{}
+	for _, e := range entries {
+		if e.Type == model.EntryDirectory {
+			sizes[e.Path] = dirSize{}
+		}
+	}
+	if len(sizes) == 0 {
+		return sizes
+	}
+	all, err := a.d.Repos.Tree(r.Context(), rp.ID, sha, dir, repo.TreeOpts{Recursive: true, Limit: maxDirSizeEntries + 1})
+	if err != nil || len(all) > maxDirSizeEntries {
+		if err != nil && r.Context().Err() == nil {
+			a.d.Log.WarnContext(r.Context(), "could not list a directory for folder sizes", "repo.id", rp.ID.String(), "error", err.Error())
+		}
+		return nil
+	}
+	prefix := ""
+	if dir != "" {
+		prefix = dir + "/"
+	}
+	for _, e := range all {
+		if e.Type != model.EntryFile || !strings.HasPrefix(e.Path, prefix) {
+			continue
+		}
+		top, _, nested := strings.Cut(strings.TrimPrefix(e.Path, prefix), "/")
+		if !nested {
+			continue
+		}
+		s := sizes[prefix+top]
+		s.total += e.Size
+		if e.Present {
+			s.held += e.Size
+		}
+		sizes[prefix+top] = s
+	}
+	return sizes
 }
 
 // scanStatuses returns the scan status of each listed file. While the

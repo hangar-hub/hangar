@@ -346,6 +346,12 @@ function finishRepo(
   r.repo.size_bytes = size;
   r.repo.lfs_bytes = head.files.filter((f) => f.lfs).reduce((a, f) => a + (f.size ?? 0), 0);
   r.repo.present_bytes = present;
+  if (r.repo.summary?.quants) {
+    // A quant is present when every GGUF file named for it is.
+    r.repo.summary.present_quants = r.repo.summary.quants.filter((q) =>
+      head.files.filter((f) => f.path.endsWith(`.${q}.gguf`)).every((f) => f.present !== false),
+    );
+  }
   return {
     ...r,
     branches: { main: head.sha },
@@ -353,6 +359,17 @@ function finishRepo(
     stats: stats(r.repo.downloads / 30),
   };
 }
+
+/** More TinyLlama quants, so the model page shows the "+N" quant chip. */
+export const extraLlamaQuants: [string, number, number, boolean][] = [
+  ["Q3_K_M", 12, 551, false],
+  ["Q4_0", 2, 638, false],
+  ["Q5_K_M", 17, 783, false],
+  ["Q6_K", 18, 904, false],
+  ["IQ2_XS", 21, 349, false],
+  ["IQ3_M", 27, 498, false],
+  ["F16", 1, 2_100, true],
+];
 
 function llamaRepo(): MockRepo {
   const files: MockFile[] = [
@@ -380,6 +397,15 @@ function llamaRepo(): MockRepo {
       present: false,
       header: ggufHeader("Q2_K", 10),
     },
+    ...extraLlamaQuants.map(
+      ([q, fileType, mib, present]): MockFile => ({
+        path: `tinyllama-1.1b-chat.${q}.gguf`,
+        size: mib * MiB,
+        lfs: true,
+        present,
+        header: ggufHeader(q, fileType),
+      }),
+    ),
   ];
   const id = "TinyLlama/TinyLlama-1.1B-Chat-GGUF";
   return finishRepo({
@@ -402,7 +428,7 @@ function llamaRepo(): MockRepo {
         formats: ["gguf"],
         architecture: "llama",
         parameters: 1_100_048_384,
-        quants: ["Q2_K", "Q4_K_M", "Q8_0"],
+        quants: ["Q2_K", "Q4_K_M", "Q8_0", ...extraLlamaQuants.map(([q]) => q)],
         context_length: 2048,
         pipeline_tag: "text-generation",
         library_name: "gguf",
@@ -453,7 +479,7 @@ function llamaRepo(): MockRepo {
       status: "partial",
       last_synced_at: iso(3 * HOUR),
       update_available: false,
-      selection: { quants: ["Q4_K_M"] },
+      selection: { quants: ["Q4_K_M", "F16"] },
       track: true,
       track_ref: "main",
       schedule: "0 */6 * * *",
