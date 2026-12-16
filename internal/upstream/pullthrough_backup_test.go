@@ -74,6 +74,8 @@ func TestPullThroughHoldsBackItsBackupJob(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, backups, 1)
 		backup := backups[0].ID
+		require.Eventually(t, func() bool { return e.Job(backup).Progress.BytesTotal == int64(len(w)) }, 30*time.Second, 10*time.Millisecond,
+			"the backup Job shows the size of the transfer")
 
 		// The backup delay passes while the transfer is still running. The
 		// web process moves the Job's start back, so the worker leaves it.
@@ -102,6 +104,9 @@ func TestPullThroughHoldsBackItsBackupJob(t *testing.T) {
 			en, err := e.Repos.Entry(e.Ctx, tiny, commit, "model.safetensors")
 			return err == nil && en.Present
 		}, 30*time.Second, 10*time.Millisecond)
+		p := e.Job(backup).Progress
+		require.Equal(t, int64(len(w)), p.BytesDone, "the backup Job shows the progress of the transfer")
+		require.Equal(t, 1, p.FilesDone)
 		require.Eventually(t, func() bool {
 			e.Advance(2 * time.Minute)
 			e.Queue.RunPending(e.Ctx)

@@ -211,6 +211,16 @@ func (f *Fake) Postpone(_ context.Context, id jobs.JobID, until time.Time) error
 	return nil
 }
 
+// SetProgress implements jobs.Queue.
+func (f *Fake) SetProgress(_ context.Context, id jobs.JobID, u jobs.ProgressUpdate) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if j, ok := f.jobs[id]; ok && j.Status == jobs.StatusPending {
+		j.Progress, j.UpdatedAt = u, f.now()
+	}
+	return nil
+}
+
 // SetSchedule implements jobs.Queue.
 func (f *Fake) SetSchedule(_ context.Context, s jobs.Schedule) error {
 	if s.Kind == "" || s.Key == "" || s.Cron == "" {

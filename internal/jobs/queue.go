@@ -217,6 +217,19 @@ func (q *DBQueue) Postpone(ctx context.Context, id JobID, until time.Time) error
 	return nil
 }
 
+// SetProgress implements Queue.
+func (q *DBQueue) SetProgress(ctx context.Context, id JobID, u ProgressUpdate) error {
+	b, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	if _, err := q.db.NewUpdate().Model((*db.Job)(nil)).Set("progress = ?", json.RawMessage(b)).Set("updated_at = ?", q.clock()).
+		Where("id = ? AND status = ?", id, string(StatusPending)).Exec(ctx); err != nil {
+		return fmt.Errorf("set progress of job %s: %w", id, err)
+	}
+	return nil
+}
+
 // List implements Queue. The cursor is the last Job ID of the previous page.
 func (q *DBQueue) List(ctx context.Context, f Filter) ([]*Job, string, error) {
 	limit := f.Limit
