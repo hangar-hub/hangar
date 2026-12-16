@@ -256,7 +256,7 @@ func newInstance(ctx context.Context, cfg *config.Config, tel *telemetry.Telemet
 	if err != nil {
 		return nil, err
 	}
-	xo.DB, xo.Blobs, xo.LFS = d, in.blobs, in.lfs
+	xo.DB, xo.Blobs, xo.LFS, xo.Downloads = d, in.blobs, in.lfs, in.unsafeGate
 	xo.Instruments, xo.Log, xo.Tracer = inst, in.log, tel.Tracer()
 	xo.TempDir = filepath.Join(cfg.Server.DataDir, "tmp")
 	in.casURL = xo.CASURL
@@ -291,7 +291,7 @@ func newInstance(ctx context.Context, cfg *config.Config, tel *telemetry.Telemet
 		return nil, err
 	}
 	hubDeps := hfapi.Deps{Settings: hfapi.FromConfig(cfg), Repos: in.repos, LFS: in.lfs, Authz: in.auth.Authz(), Orgs: in.orgs,
-		Community: in.community, Collections: in.collections, Index: in.indexer, Scan: in.scanner, Xet: in.xet,
+		Community: in.community, Collections: in.collections, Index: in.indexer, Scan: in.scanner, Xet: in.xet, XetReader: in.xetReader(),
 		Devices: in.auth.DeviceFlow(), PullThrough: hubPullThrough{in.pulls.PullThrough()}, Instruments: inst, Log: in.log,
 		Downloads: in.unsafeGate}
 	if in.viewer != nil {
@@ -341,6 +341,8 @@ func (in *instance) registerJobs(ctx context.Context) error {
 		// xet.gc (W11).
 		func() error { return in.xet.RegisterJobs(in.reg) },
 		func() error { return in.queue.SetSchedule(ctx, xet.GCSchedule(cfg.GC.Schedule)) },
+		// xet.index: read indexes for Xet downloads.
+		func() error { return in.queue.SetSchedule(ctx, xet.IndexSchedule()) },
 	}
 	if in.pipeline != nil {
 		// dataset.convert and dataset.stats (W10).
@@ -716,4 +718,13 @@ func (disabledViewer) Statistics(context.Context, model.Principal, model.RepoID,
 
 func (disabledViewer) Croissant(context.Context, model.Principal, model.RepoID) (json.RawMessage, error) {
 	return nil, datasets.ErrNotFound
+}
+
+// xetReader returns the Xet read path, or nil when xet.download_min_size
+// turns Xet downloads off.
+func (in *instance) xetReader() xet.Reader {
+	if in.cfg.Xet.DownloadMinSize == 0 {
+		return nil
+	}
+	return in.xet
 }

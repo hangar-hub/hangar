@@ -44,11 +44,14 @@ const (
 	routeZipDownload   = "GET /api/hangar/v1/exports/{file} (signed)"
 	routePullThrough   = "GET /api/hangar/v1/pull-through/{repo}/{oid} (signed)"
 	routeGitUploadPack = "POST /{repo}.git/git-upload-pack (fetch)"
+	// routeXetReconstruction hands out the signed xorb URLs of a Xet
+	// download, so it is where Xet downloads are refused.
+	routeXetReconstruction = "GET /xet-cas/v1/reconstructions/{hash}"
 )
 
 var unsafeDownloadRoutes = []string{
 	routeResolve, routeLFSBatch, routeLFSObject, routeOllamaBlob, routeZipStart, routeZipDownload, routePullThrough,
-	routeGitUploadPack,
+	routeGitUploadPack, routeXetReconstruction,
 }
 
 func TestUnsafeDownloadGateCoversEveryRoute(t *testing.T) {
@@ -192,6 +195,31 @@ func TestUnsafeDownloadGateCoversEveryRoute(t *testing.T) {
 	require.NoError(t, err)
 	resp, body := do(http.MethodGet, nonMirrorHref, "", false)
 	require.Equal(t, http.StatusNotFound, resp.StatusCode, "the link verifies and the Repo is not a Mirror: %s", body)
+	// A Xet download of the pickle: its read index, a read token, and the
+	// reconstruction, which works while blocking is off.
+	xetHash, err := in.xet.IndexObject(ctx, oid, nil)
+	require.NoError(t, err)
+	resp, body = do(http.MethodGet, pub+"/api/models/alice/m/xet-read-token/main", "", true)
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	var xetTok struct {
+		AccessToken string `json:"accessToken"`
+		CASURL      string `json:"casUrl"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &xetTok), body)
+	reconstruct := func() (*http.Response, string) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, xetTok.CASURL+"/v1/reconstructions/"+xetHash.String(), nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+xetTok.AccessToken)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp, string(raw)
+	}
+	resp, body = reconstruct()
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	require.Contains(t, body, "xorb-data")
 	setBlock(true)
 
 	checks := map[string]func(){
@@ -242,6 +270,12 @@ func TestUnsafeDownloadGateCoversEveryRoute(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, resp.StatusCode, string(raw))
 			require.Contains(t, string(raw), "in-git.pkl is marked unsafe")
 			require.Contains(t, string(raw), "git clone and fetch")
+		},
+		routeXetReconstruction: func() {
+			resp, body := reconstruct()
+			require.Equal(t, http.StatusForbidden, resp.StatusCode, body)
+			require.Contains(t, body, "marked unsafe")
+			require.NotContains(t, body, "xorb-data", "no xorb URL is handed out")
 		},
 		routePullThrough: func() {
 			cdn := upSrv.Requests("cdn")

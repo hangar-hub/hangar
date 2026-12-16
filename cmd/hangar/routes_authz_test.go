@@ -190,6 +190,7 @@ var routeMatrix = []routeCase{
 	{method: "POST", route: "/api/models/{ns}/{name}/like", rule: ruleDiscuss, path: "/api/models/{repo}/like"},
 	{method: "DELETE", route: "/api/models/{ns}/{name}/like", rule: ruleDiscuss, path: "/api/models/{repo}/like"},
 	{method: "GET", route: "/api/models/{ns}/{name}/xet-write-token/{rev}", rule: ruleWrite, path: "/api/models/{repo}/xet-write-token/main"},
+	{method: "GET", route: "/api/models/{ns}/{name}/xet-read-token/{rev}", rule: ruleReadFiles, path: "/api/models/{repo}/xet-read-token/main"},
 	{method: "GET", route: "/api/datasets/{ns}/{name}/parquet/{config}/{split}/{n}", rule: ruleReadFiles, path: "/api/datasets/{dataset}/parquet"},
 	{method: "GET", route: "/api/datasets/{ns}/{name}/croissant", rule: ruleRead, path: "/api/datasets/{dataset}/croissant"},
 	{method: "GET", route: "/{ns}/{name}/resolve/{rev}/{path}", rule: ruleReadFiles, path: "/{repo}/resolve/main/README.md"},
@@ -232,6 +233,8 @@ var routeMatrix = []routeCase{
 	{method: "GET", route: "/xet-cas/v1/chunks/{prefix}/{hash}", rule: ruleOwnCredential, path: "/xet-cas/v1/chunks/default/" + sha64},
 	{method: "POST", route: "/xet-cas/v1/xorbs/{prefix}/{hash}", rule: ruleOwnCredential, path: "/xet-cas/v1/xorbs/default/" + sha64, body: "x"},
 	{method: "POST", route: "/xet-cas/v1/shards", rule: ruleOwnCredential, path: "/xet-cas/v1/shards", body: "x"},
+	{method: "GET", route: "/xet-cas/v1/reconstructions/{hash}", rule: ruleOwnCredential, path: "/xet-cas/v1/reconstructions/" + sha64},
+	{method: "GET", route: "/xet-cas/v1/xorb-data/{oid}/{n}", rule: ruleOwnCredential, path: "/xet-cas/v1/xorb-data/" + sha64 + "/0?e=1&s=x"},
 	{method: "POST", route: "/xet-cas/v2/shards", rule: ruleOwnCredential, path: "/xet-cas/v2/shards", body: "x"},
 
 	// Dataset Viewer. Row routes check read_files on the dataset.
@@ -495,6 +498,8 @@ var routeSiteRoutes = map[string][]string{
 		"GET /api/models/{ns}/{name}/tree/{rev}/{path}"},
 	`internal/hfapi/routes.go: h.route(w, r, prefix+"/xet-write-token/{rev}", rev != "" && tail.len() == 0, methods{http.MethodGet: fn})`: {
 		"GET /api/models/{ns}/{name}/xet-write-token/{rev}"},
+	`internal/hfapi/routes.go: h.route(w, r, prefix+"/xet-read-token/{rev}", h.d.XetReader != nil && rev != "" && tail.len() == 0, methods{http.MethodGet: fn})`: {
+		"GET /api/models/{ns}/{name}/xet-read-token/{rev}"},
 	`internal/hfapi/routes.go: h.route(w, r, prefix, true, methods{http.MethodGet: fn})`:               {"GET /api/models/{ns}/{name}"},
 	`internal/hfapi/routes.go: httpx.SetRoute(r.Context(), "/api/"+t.Plural()+"/{name}")`:              {"GET /api/models/{name}"},
 	`internal/httpx/health.go: SetRoute(r.Context(), r.URL.Path)`:                                      {"GET /healthz", "GET /readyz"},
@@ -506,6 +511,8 @@ var routeSiteRoutes = map[string][]string{
 	`internal/web/web.go: httpx.SetRoute(r.Context(), "/assets/{file}")`:                               {"GET /assets/{file}"},
 	`internal/web/web.go: httpx.SetRoute(r.Context(), "/{ui}")`:                                        {"GET /{ui}"},
 	`internal/xet/cas.go: h.route(w, r, "/v1/chunks/{prefix}/{hash}", http.MethodGet, false, h.chunk)`: {"GET /xet-cas/v1/chunks/{prefix}/{hash}"},
+	`internal/xet/cas.go: h.route(w, r, "/v1/reconstructions/{hash}", http.MethodGet, false, fn, )`:    {"GET /xet-cas/v1/reconstructions/{hash}"},
+	`internal/xet/cas.go: httpx.SetRoute(r.Context(), h.prefix+"/v1/xorb-data/{oid}/{n}")`:             {"GET /xet-cas/v1/xorb-data/{oid}/{n}"},
 	`internal/xet/cas.go: h.route(w, r, "/v1/shards", http.MethodPost, true, h.shardV1)`:               {"POST /xet-cas/v1/shards"},
 	`internal/xet/cas.go: h.route(w, r, "/v1/xorbs/{prefix}/{hash}", http.MethodPost, true, fn, )`:     {"POST /xet-cas/v1/xorbs/{prefix}/{hash}"},
 	`internal/xet/cas.go: h.route(w, r, "/v2/shards", http.MethodPost, true, h.shardV2)`:               {"POST /xet-cas/v2/shards"},

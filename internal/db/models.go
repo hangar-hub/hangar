@@ -753,6 +753,27 @@ type XetFile struct {
 	Timestamps
 }
 
+// XetIndex is a row of xet_indexes: an LFS object with a Xet read index,
+// and its Xet file hash.
+type XetIndex struct {
+	bun.BaseModel `bun:"table:xet_indexes"`
+	OID           string `bun:"oid,pk"`
+	XetHash       string `bun:"xet_hash,notnull"`
+	Size          int64  `bun:"size,notnull"`
+	Timestamps
+}
+
+// XetIndexFailure is a row of xet_index_failures: an LFS object the
+// xet.index Job could not index, and when it tries again.
+type XetIndexFailure struct {
+	bun.BaseModel `bun:"table:xet_index_failures"`
+	OID           string    `bun:"oid,pk"`
+	Failures      int       `bun:"failures,notnull"`
+	LastError     string    `bun:"last_error,notnull"`
+	RetryAfter    time.Time `bun:"retry_after,notnull"`
+	Timestamps
+}
+
 // DatasetSplit is a row of dataset_splits.
 type DatasetSplit struct {
 	bun.BaseModel   `bun:"table:dataset_splits"`
@@ -820,7 +841,7 @@ func AllModels() []any {
 		(*Job)(nil), (*Schedule)(nil), (*RateLimitLease)(nil), (*Collection)(nil),
 		(*CollectionItem)(nil), (*Discussion)(nil), (*DiscussionEvent)(nil), (*Like)(nil),
 		(*DownloadCount)(nil), (*AccessRequest)(nil), (*Webhook)(nil), (*WebhookDelivery)(nil),
-		(*AuditEvent)(nil), (*Quota)(nil), (*Setting)(nil), (*XetXorb)(nil), (*XetFile)(nil),
+		(*AuditEvent)(nil), (*Quota)(nil), (*Setting)(nil), (*XetXorb)(nil), (*XetFile)(nil), (*XetIndex)(nil), (*XetIndexFailure)(nil),
 		(*DatasetSplit)(nil), (*DatasetStat)(nil), (*RepoFacts)(nil), (*RepoFacetValue)(nil),
 		(*RepoFactsChange)(nil), (*OllamaRepoBlob)(nil),
 	}

@@ -107,6 +107,7 @@ func (h *Handler) resolve(w http.ResponseWriter, r *http.Request, ref repoRef, r
 	// SVG file is never rendered on Hangar's origin.
 	blob.SetDownloadHeaders(hdr, path.Base(clean))
 	hdr.Set("Content-Disposition", contentDisposition(path.Base(clean)))
+	h.setXetHeaders(w, r, rp, sha, e)
 
 	redirect := e.IsLFS() && h.d.Settings.RedirectDownloads
 	if r.Method == http.MethodGet {
@@ -431,4 +432,31 @@ func (h *Handler) firstDataFile(ctx context.Context, rp *repo.Repo, sha model.Co
 
 func isDataFile(p string) bool {
 	return dataExtensions[strings.ToLower(path.Ext(p))] && path.Base(p) != "dataset_infos.json"
+}
+
+// Xet download headers ("Xet downloads").
+const (
+	headerXetHash = "X-Xet-Hash"
+)
+
+// setXetHeaders names the Xet file hash of a present LFS file that has a
+// read index, and links its read token route, so huggingface_hub downloads
+// it through Xet. It needs X-Linked-Size or Content-Length as well, which
+// resolve sets. A file with no index downloads over HTTP as before.
+func (h *Handler) setXetHeaders(w http.ResponseWriter, r *http.Request, rp *repo.Repo, sha model.CommitSHA, e model.Entry) {
+	if h.d.XetReader == nil || !e.IsLFS() || !e.Present {
+		return
+	}
+	hashes, err := h.d.XetReader.FileHashes(r.Context(), []string{e.LFS.OID})
+	if err != nil {
+		h.log.WarnContext(r.Context(), "could not look up a Xet file hash", "error", err)
+		return
+	}
+	hash, ok := hashes[e.LFS.OID]
+	if !ok {
+		return
+	}
+	link := httpx.AbsoluteURL(h.d.Settings.PublicURL, "/api/"+rp.ID.Type.Plural()+"/"+rp.ID.String()+"/xet-read-token/"+string(sha), nil)
+	w.Header().Set(headerXetHash, hash)
+	w.Header().Set("Link", "<"+link+">; rel=\"xet-auth\"")
 }

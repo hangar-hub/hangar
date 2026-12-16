@@ -46,6 +46,10 @@ DEFAULT_MULTIPART_THRESHOLD = 64 << 20
 # the setting allows, so uploads reach the multipart path with small files.
 BINARY_MULTIPART_THRESHOLD = 5 << 20
 
+# The `xet.download_min_size` of the binary the suite starts: small, so
+# test_download_through_xet downloads a small file through Xet.
+BINARY_XET_DOWNLOAD_MIN_SIZE = 4 << 20
+
 # Token scopes, as in the Go test server (internal/hfapi/hfapitest).
 TOKEN_SCOPES = {"alice": "admin", "bob": "write", "carol": "read", "admin": "admin"}
 
@@ -58,6 +62,9 @@ class Hub:
     backend: str
     # LFS uploads larger than this are multipart (`lfs.multipart_threshold`).
     multipart_threshold: int = DEFAULT_MULTIPART_THRESHOLD
+    # LFS files of at least this size download through Xet
+    # (`xet.download_min_size`); 0 when the server offers no Xet downloads.
+    xet_download_min_size: int = 0
     process: subprocess.Popen | None = None
     workdir: Path | None = None
     # The hangar binary under test, with HANGAR_HF_INSTANCE=binary.
@@ -139,6 +146,7 @@ def _start_binary() -> Hub:
         # the download and error tests rely on.
         "security.anonymous_read=true",
         f"lfs.multipart_threshold={BINARY_MULTIPART_THRESHOLD}",
+        f"xet.download_min_size={BINARY_XET_DOWNLOAD_MIN_SIZE}",
         f"security.bootstrap_admin.password_file={password_file}",
     ]
     database = "sqlite"
@@ -163,7 +171,14 @@ def _start_binary() -> Hub:
         shutil.rmtree(workdir, ignore_errors=True)
         raise
     return Hub(
-        inst.url, tokens, ORG, f"hangar binary on {database}", BINARY_MULTIPART_THRESHOLD, workdir=workdir, instance=inst
+        inst.url,
+        tokens,
+        ORG,
+        f"hangar binary on {database}",
+        BINARY_MULTIPART_THRESHOLD,
+        BINARY_XET_DOWNLOAD_MIN_SIZE,
+        workdir=workdir,
+        instance=inst,
     )
 
 

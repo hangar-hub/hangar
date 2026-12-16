@@ -16,8 +16,9 @@ Hangar implements **every MUST and SHOULD** in the contract's checklist (section
 - the collections API (BROWSE-5)
 - dataset Parquet listing (`/api/datasets/{repo}/parquet`), Croissant and `converts` refs ([14](14-datasets.md))
 - Xet uploads (see "Xet" below): the token endpoint and CAS upload endpoints, with reassembly into whole objects
+- Xet downloads of large LFS files (see "Xet downloads" below), served from the stored objects
 
-Not implemented: Spaces, Inference, Jobs, buckets, kernels, Xet downloads, global Xet chunk deduplication.
+Not implemented: Spaces, Inference, Jobs, buckets, kernels, global Xet chunk deduplication.
 
 ## Rules that are easy to get wrong
 
@@ -36,7 +37,7 @@ These come from the contract and are repeated here because breaking them breaks 
    - S3 `redirect` mode: return a 302 to a presigned URL on a different origin, with all metadata headers on the 302 itself.
    - Never redirect to another path on Hangar's own origin unless the target repeats every header.
    - Use 307, not 302, for anything that is not a `GET` or `HEAD` (moved Repos).
-7. **Never emit Xet download data**: no `X-Xet-Hash`, `X-Xet-Refresh-Route`, `Link: rel="xet-auth"` or `xetHash`. Downloads then use plain HTTP whether or not `hf_xet` is installed.
+7. **Emit Xet download data only for indexed files**: `X-Xet-Hash`, `Link: rel="xet-auth"` and `xetHash` only for a present LFS file that has a read index ("Xet downloads"). Never emit `X-Xet-Refresh-Route`. All other files download through plain HTTP, whether or not `hf_xet` is installed.
 8. **Siblings** in Repo info are complete and recursive (diffusers plans downloads from them). Never include `transformersInfo` with keys the client does not know, `inferenceProviderMapping` or `evalResults`.
 9. **Pagination**: `Link: <absolute URL on server.public_url>; rel="next"`. The Commit listing's `Link` carries a `cursor` (the Commits where the walk stopped) rather than a page number, so a Commit pushed between pages repeats nothing, and no page walks the history of the pages before it. The Hub's `p` parameter is still accepted.
 10. **`POST /api/repos/create`**: accept `visibility` and legacy `private`; a 409 still returns `{"url": ...}`. Create the initial Commit on `main` with a `.gitattributes` that matches the Hub's default LFS rules.
@@ -46,7 +47,7 @@ These come from the contract and are repeated here because breaking them breaks 
     - Upload `href`s are presigned or carry a one-time signed query token, because the client sends no `Authorization` header on them.
     - Multipart is signalled by `chunk_size` in the header plus numbered part URLs (`ceil(size/chunk_size)` of them), and every part PUT must return an `ETag`.
     - On the filesystem backend, Hangar's own part URLs carry the signed token.
-14. **Downloads over 50 GB**: the client refuses plain HTTP downloads over 50 GB when it knows the size. Implement the contract's off-origin redirect without `X-Linked-Size` for files over 50 GB in S3 `redirect` mode, and document the limit for `proxy` mode and the filesystem backend.
+14. **Downloads over 50 GB**: the client refuses plain HTTP downloads over 50 GB when it knows the size. Implement the contract's off-origin redirect without `X-Linked-Size` for files over 50 GB in S3 `redirect` mode, and document the limit for `proxy` mode and the filesystem backend. Files that have a read index download through Xet, with no limit ("Xet downloads").
 15. **`datasets-server`**: `datasets` calls `datasets-server.<host>/info` with a 100-second timeout. That name must either not resolve, or point at Hangar, which serves the Dataset Viewer API there ([14](14-datasets.md)). The docs recommend pointing it at Hangar; the Helm chart's Ingress can add it (`ingress.datasetsServerHost: true`).
 
 ## Download counting
@@ -76,7 +77,7 @@ Requirement (MUST): loading a pickle-only model from Hangar with `transformers` 
 
 ## Xet
 
-`hf_xet` is installed by default with `huggingface_hub` on x86_64 and arm64. When it is present, every LFS-mode upload goes through Xet, with no negotiation and no fallback. To make uploads work without client configuration, Hangar implements the **Xet write path** and turns each uploaded file back into a whole LFS object addressed by SHA-256. Xet reads are never offered, so downloads always use plain HTTP.
+`hf_xet` is installed by default with `huggingface_hub` on x86_64 and arm64. When it is present, every LFS-mode upload goes through Xet, with no negotiation and no fallback. To make uploads work without client configuration, Hangar implements the **Xet write path** and turns each uploaded file back into a whole LFS object addressed by SHA-256. Xet reads are offered only for large files ("Xet downloads").
 
 The contract, with sources (hub-docs and xet-core at `e922f742`, covering hf_xet 1.6.x and 1.7.x), binary formats, hash keys and test vectors, is [`docs/research/xet-upload-research.md`](../research/xet-upload-research.md). **It is normative for W11.** Where the hub-docs and xet-core disagree, xet-core wins; the research lists the five known differences.
 
@@ -85,7 +86,7 @@ The contract, with sources (hub-docs and xet-core at `e922f742`, covering hf_xet
 | Endpoint | Behaviour |
 |---|---|
 | `GET /api/{type}s/{ns}/{name}/xet-write-token/{rev}[?create_pr=1]` | Needs `write` on the Repo (or the right to open a pull request with `create_pr=1`). `rev` arrives percent-encoded; the literal `None` means the default branch. Returns JSON `{accessToken, exp, casUrl}` and the matching `X-Xet-Cas-Url`, `X-Xet-Access-Token` and `X-Xet-Token-Expiration` headers. The token is an HMAC-signed, short-lived (`xet.token_ttl`, default 1 hour) credential scoped to the user and Repo. `exp` must be accurate, because hf_xet refreshes 30 seconds before it and never on a 401. |
-| `GET /api/{type}s/{ns}/{name}/xet-read-token/{rev}` | 404. Never called while Hangar emits no Xet download data. |
+| `GET /api/{type}s/{ns}/{name}/xet-read-token/{rev}` | Needs read access to the files of the Repo. Returns a read token in the same form as the write token. 404 when `xet.download_min_size` is 0. |
 | `GET {casUrl}/v1/chunks/default/{hash}` | Always 404 (no global chunk deduplication in v1.0). The client then uploads the chunk. |
 | `POST {casUrl}/v1/xorbs/default/{hash}` | Verify the xorb fully (layout, decompression, chunk hashes, xorb hash) before storing; reject a mismatch with 400. Store under `xet/xorbs/<hash>` in the Blob store. Respond `{"was_inserted": bool}`. Idempotent. A xorb Hangar already has is verified the same way and not stored again, so `was_inserted: false` reaches only a client that sent the xorb's bytes. |
 | `POST {casUrl}/v2/shards` | Streamed response with heartbeats (the research doc, section 2.3), so reassembly survives proxies with idle timeouts such as Cloudflare's 100 seconds. |
@@ -122,7 +123,20 @@ hf_xet caches the shards it uploaded for 21 days, and later uploads from the sam
 - `ingest` (default): everything above.
 - `reject`: the token endpoints return 400 with `X-Error-Message: Xet uploads are turned off on this Instance. Set HF_HUB_DISABLE_XET=1 to upload.`, and preupload answers `regular` for files up to `hfapi.regular_upload_max`, so small uploads still work with no client setup.
 
+### Xet downloads
+
+huggingface_hub downloads a file through Xet only when the server names the Xet file hash of the file. It does not download a file of more than 50 GB through plain HTTP (rule 14). So Hangar offers Xet downloads for LFS files of at least `xet.download_min_size` (default 1 GiB; 0 turns Xet downloads off). Hangar does not store the data a second time:
+
+1. The recurring `xet.index` Job (every minute) reads each verified LFS object of at least `xet.download_min_size` that has no read index. It cuts the object into chunks (the same content-defined chunking as hf_xet) and groups the chunks, in order, into virtual xorbs of at most 64 MiB. It stores the read index under `xet/index/<oid>`: the file hash, one entry for each virtual xorb, and the length of each chunk. It computes the SHA-256 of the object at the same time, and refuses an object that does not match its OID. It records the file hash in `xet_indexes(oid, xet_hash, size)`. When an object cannot be indexed, the Job records it in `xet_index_failures` and tries again after one hour. The wait doubles after each failure, up to one week.
+2. `resolve` and the tree listing name the file hash (`X-Xet-Hash`, `xetHash`) of a present LFS file that has a read index. `resolve` also sends `Link: <public_url>/api/{type}s/{ns}/{name}/xet-read-token/{rev}; rel="xet-auth"`.
+3. `GET {casUrl}/v1/reconstructions/{hash}` needs a read token for a Repo that holds the object. It applies `scan.block_unsafe_downloads` like `resolve` does. It returns one term for each virtual xorb in the requested range, and `fetch_info` with a URL to the bytes of each xorb. `GET {casUrl}/v2/reconstructions/{hash}` returns 404, so the client uses v1.
+4. `GET {casUrl}/v1/xorb-data/{oid}/{n}` returns a byte range of virtual xorb `n` of the object: each chunk with an uncompressed chunk header in front of it, made from the stored object while it streams. The URL carries an expiry time (10 minutes, or `xet.token_ttl` if that is shorter) and an HMAC signature, because hf_xet does not send a token to it. A bad or expired signature gets 403, and the client then gets a new reconstruction. Both endpoints accept one `Range` (`bytes=a-b`, `bytes=a-` or `bytes=-n`) and ignore a `Range` header that they cannot parse.
+
+Access is checked when the read token is issued and when a reconstruction is made. A user who loses access keeps it until the read token expires (`xet.token_ttl`) and the xorb URLs expire (10 minutes). Write tokens work the same way.
+
+GC deletes the read index of an object that it deletes. If a download finds a `xet_indexes` row without its index, Hangar deletes the row, and the Job indexes the object again. A read index takes about 64 KiB for each GiB of data in the object.
+
 ### Not supported
 
-- Xet downloads, and so the 50 GB plain HTTP download limit for single files still applies (rule 14).
-- huggingface_hub's cross-Repo LFS copy needs `xetHash` in tree entries and raises an error against Hangar. Document it; copy within the same Repo works.
+- Xet downloads of files smaller than `xet.download_min_size`. They download through plain HTTP.
+- huggingface_hub's cross-Repo LFS copy needs `xetHash` in tree entries. It works only for files that have a read index. Copy within the same Repo works.
