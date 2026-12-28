@@ -24,6 +24,10 @@ import (
 // key in the target file. Completing an upload concatenates the parts into
 // a staged file and renames it into place.
 
+// removeAll removes an upload's directory. Tests replace it to observe the
+// directory when it is removed.
+var removeAll = os.RemoveAll
+
 func partName(n int) string { return fmt.Sprintf("part-%05d", n) }
 
 func (s *Store) uploadDir(uploadID string) (string, error) {
@@ -182,11 +186,15 @@ func (s *Store) CompleteMultipart(ctx context.Context, key, uploadID string, par
 		return errors.New("complete multipart upload: no parts")
 	}
 	files := make([]*os.File, 0, len(parts))
-	defer func() {
-		for _, f := range files {
-			_ = f.Close()
+	closeParts := func() {
+		for i, f := range files {
+			if f != nil {
+				_ = f.Close()
+				files[i] = nil
+			}
 		}
-	}()
+	}
+	defer closeParts()
 	readers := make([]io.Reader, 0, len(parts))
 	prev := 0
 	for _, p := range parts {
@@ -220,10 +228,14 @@ func (s *Store) CompleteMultipart(ctx context.Context, key, uploadID string, par
 	if err != nil {
 		return err
 	}
+	// Close the parts before installing and removing the upload directory.
+	// A filesystem that keeps a removed file's name while a handle is open,
+	// such as a FUSE user share, cannot remove the directory until then.
+	closeParts()
 	if err := s.install(tmp, dst); err != nil {
 		return err
 	}
-	return os.RemoveAll(dir)
+	return removeAll(dir)
 }
 
 // AbortMultipart implements blob.Store.
@@ -232,7 +244,7 @@ func (s *Store) AbortMultipart(_ context.Context, key, uploadID string) error {
 	if err != nil {
 		return err
 	}
-	return os.RemoveAll(dir)
+	return removeAll(dir)
 }
 
 var _ blob.UploadLister = (*Store)(nil)
