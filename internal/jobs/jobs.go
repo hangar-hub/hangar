@@ -219,6 +219,10 @@ type Queue interface {
 	// due before then. A Job that is running, has finished or is already
 	// due later is left alone.
 	Postpone(ctx context.Context, id JobID, until time.Time) error
+	// SetProgress records the progress of a pending Job, for work that runs
+	// outside the Job, such as a Pull-through transfer that the Job backs
+	// up. A Job that is running or has finished is left alone.
+	SetProgress(ctx context.Context, id JobID, u ProgressUpdate) error
 	// SetSchedule creates or replaces a recurring Job.
 	SetSchedule(ctx context.Context, s Schedule) error
 	// DeleteSchedule removes a recurring Job.
