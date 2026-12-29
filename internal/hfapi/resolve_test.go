@@ -207,12 +207,25 @@ func TestResolveXetDataRequiresReader(t *testing.T) {
 			seed(t, e, "alice", modelID("alice", "xet"), model.VisibilityPublic, map[string]string{"model.safetensors": weights})
 			r := e.Request(t, http.MethodHead, "/alice/xet/resolve/main/model.safetensors", "", "")
 			require.Equal(t, http.StatusFound, r.StatusCode)
+			tree := decode[[]map[string]any](t, e.Request(t, http.MethodGet, "/api/models/alice/xet/tree/main", "", ""))
+			var modelEntry map[string]any
+			for _, entry := range tree {
+				if entry["path"] == "model.safetensors" {
+					modelEntry = entry
+				}
+			}
+			require.NotNil(t, modelEntry)
+			tokResp := e.Request(t, http.MethodGet, "/api/models/alice/xet/xet-read-token/main", "", "")
 			if tc.enabled {
 				require.Equal(t, "test-xet-hash", r.Header.Get("X-Xet-Hash"))
 				require.Contains(t, r.Header.Get("Link"), `rel="xet-auth"`)
+				require.Equal(t, "test-xet-hash", modelEntry["xetHash"])
+				require.Equal(t, http.StatusOK, tokResp.StatusCode)
 			} else {
 				require.Empty(t, r.Header.Get("X-Xet-Hash"))
 				require.Empty(t, r.Header.Get("Link"))
+				require.NotContains(t, modelEntry, "xetHash")
+				require.Equal(t, http.StatusNotFound, tokResp.StatusCode)
 			}
 		})
 	}

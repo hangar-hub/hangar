@@ -28,8 +28,8 @@ import (
 // xorbs it lists from signed URLs. huggingface_hub downloads files over
 // 50 GB only this way.
 
-// ErrUnknownFile means the CAS has no read index for a file hash, or the
-// token's Repo does not hold the file.
+// ErrUnknownFile means the CAS has no read index for a file hash, the
+// token's Repo does not hold the file, or Xet downloads are turned off.
 var ErrUnknownFile = errors.New("xet: unknown file")
 
 // ErrRangeNotSatisfiable means a range starts past the end of a file or
@@ -148,6 +148,9 @@ func IndexKey(oid string) string { return blob.PrefixXetIndex + oid }
 // IssueReadToken implements Reader. Anonymous principals get a token for
 // public Repos; the caller has checked access.
 func (s *Service) IssueReadToken(_ context.Context, req TokenRequest) (Token, error) {
+	if s.downloadMinSize <= 0 {
+		return Token{}, ErrUnknownFile
+	}
 	exp := s.now().Add(s.ttl).Truncate(time.Second).UTC()
 	tok, err := s.signer.issue(Claims{
 		UserID: req.Principal.UserID, Username: req.Principal.Username, Repo: req.Repo, RepoUUID: req.RepoUUID,
@@ -162,6 +165,9 @@ func (s *Service) IssueReadToken(_ context.Context, req TokenRequest) (Token, er
 // FileHashes implements Reader.
 func (s *Service) FileHashes(ctx context.Context, oids []string) (map[string]string, error) {
 	out := map[string]string{}
+	if s.downloadMinSize <= 0 {
+		return out, nil
+	}
 	for start := 0; start < len(oids); start += 500 {
 		var rows []db.XetIndex
 		if err := s.db.NewSelect().Model(&rows).Column("oid", "xet_hash").
@@ -177,6 +183,9 @@ func (s *Service) FileHashes(ctx context.Context, oids []string) (map[string]str
 
 // Reconstruct implements Reader.
 func (s *Service) Reconstruct(ctx context.Context, c *Claims, fileHash string, rng *blob.Range) (*Reconstruction, error) {
+	if s.downloadMinSize <= 0 {
+		return nil, ErrUnknownFile
+	}
 	// Only a read token: a write token with create_pr needs only the right
 	// to discuss, which does not check gated access.
 	if c == nil || c.Scope != ScopeRead {
@@ -255,6 +264,9 @@ func (s *Service) xorbSig(ref XorbRef) string {
 
 // OpenXorbData implements Reader.
 func (s *Service) OpenXorbData(ctx context.Context, ref XorbRef, rng *blob.Range) (io.ReadCloser, blob.Range, int64, error) {
+	if s.downloadMinSize <= 0 {
+		return nil, blob.Range{}, 0, ErrUnknownFile
+	}
 	if !hmac.Equal([]byte(ref.Sig), []byte(s.xorbSig(ref))) || s.now().After(time.Unix(ref.Expires, 0).Add(s.skew)) {
 		return nil, blob.Range{}, 0, ErrInvalidToken
 	}

@@ -72,7 +72,7 @@ xet:
 
 Set `xet.download_min_size: 0` to turn Xet downloads off on any backend. When Xet downloads are on, hf_xet fetches xorb data through Hangar. In `redirect` mode, this moves file traffic through Hangar instead of sending it straight from the bucket. When they are off, Hangar does not offer Xet data and does not run the recurring `xet.index` Job over stored objects.
 
-Files over 50 GB in `redirect` mode keep the plain HTTP rule 14 behaviour while Xet downloads are off. With Xet downloads on and a read index, the file downloads through Xet without that limit.
+While Xet downloads are off in `redirect` mode, Hangar omits `X-Linked-Size` on redirects for files over 50 GB so `huggingface_hub` skips its 50 GB plain HTTP limit and downloads directly from the bucket. With Xet downloads on and a read index, the file downloads through Xet without that limit.
 
 ### Slow or unreliable links
 

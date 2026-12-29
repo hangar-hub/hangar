@@ -81,7 +81,6 @@ type Options struct {
 // OptionsFromConfig fills the settings from the configuration. The caller
 // sets DB, Blobs, LFS, Instruments, Tracer and Log.
 func OptionsFromConfig(c *config.Config) (Options, error) {
-	c.ApplyStorageDefaults()
 	key, err := base64.StdEncoding.DecodeString(c.Security.InstanceKey)
 	if err != nil {
 		return Options{}, fmt.Errorf("xet: decode security.instance_key: %w", err)
@@ -93,7 +92,7 @@ func OptionsFromConfig(c *config.Config) (Options, error) {
 		XorbRetention:   c.Xet.XorbRetention,
 		Reject:          c.HFAPI.Xet == config.XetReject,
 		Limits:          Limits{MaxFileSize: int64(c.Xet.MaxFileSize)},
-		DownloadMinSize: int64(c.Xet.DownloadMinSize),
+		DownloadMinSize: int64(c.XetDownloadMinSize()),
 		TempDir:         os.TempDir(),
 	}, nil
 }

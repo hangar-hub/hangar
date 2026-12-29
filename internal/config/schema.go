@@ -40,6 +40,9 @@ func EnvName(key string) string {
 }
 
 func typeName(t reflect.Type) string {
+	if t.Kind() == reflect.Pointer {
+		return typeName(t.Elem())
+	}
 	switch t {
 	case durationType:
 		return "duration"
@@ -68,6 +71,12 @@ func typeName(t reflect.Type) string {
 func formatValue(v reflect.Value) string {
 	if !v.IsValid() {
 		return ""
+	}
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return ""
+		}
+		return formatValue(v.Elem())
 	}
 	switch v.Type() {
 	case durationType:

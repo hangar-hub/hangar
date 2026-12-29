@@ -99,28 +99,54 @@ func TestDisabledViewerAnswersNotFound(t *testing.T) {
 }
 
 func TestXetReadPathAndIndexScheduleFollowSetting(t *testing.T) {
+	zero := config.ByteSize(0)
+	oneGiB := config.GiB
 	for _, tc := range []struct {
-		name string
-		min  config.ByteSize
-		want bool
+		name    string
+		backend string
+		mode    string
+		min     *config.ByteSize
+		want    bool
 	}{
-		{name: "disabled", min: 0, want: false},
-		{name: "enabled", min: config.GiB, want: true},
+		{name: "filesystem default", backend: config.BackendFS, want: true},
+		{name: "filesystem disabled", backend: config.BackendFS, min: &zero, want: false},
+		{name: "S3 redirect default", backend: config.BackendS3, mode: config.DownloadRedir, want: false},
+		{name: "S3 proxy default", backend: config.BackendS3, mode: config.DownloadProxy, want: true},
+		{name: "S3 redirect opts in", backend: config.BackendS3, mode: config.DownloadRedir, min: &oneGiB, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			in := newTestInstance(t, func(c *config.Config) { c.Xet.DownloadMinSize = tc.min })
+			cfg := testConfig(t)
+			cfg.Storage.Backend = tc.backend
+			if tc.mode != "" {
+				cfg.Storage.S3.DownloadMode = tc.mode
+			}
+			cfg.Xet.DownloadMinSize = tc.min
+			_, err := config.EnsureSecrets(cfg)
+			require.NoError(t, err)
+			tel, err := telemetry.Setup(ctx, telemetry.Options{Config: cfg.Telemetry, Version: version, Role: cfg.Server.Role,
+				Getenv: func(string) string { return "" }, Stdout: io.Discard})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = tel.Shutdown(context.Background()) })
+			d, err := openDatabase(ctx, cfg, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = d.Close() })
+			require.NoError(t, d.Migrate(ctx))
+			if !tc.want {
+				// Simulate a schedule left by an earlier enabled configuration
+				// before the server starts with Xet downloads turned off.
+				q := jobs.NewQueue(d, jobs.NewRegistry(), jobs.QueueOptions{})
+				require.NoError(t, q.SetSchedule(ctx, xet.IndexSchedule()))
+			}
+			in, err := newInstance(ctx, cfg, tel, d, blobtest.NewFake())
+			require.NoError(t, err)
+			t.Cleanup(func() { in.close(ctx) })
 			if tc.want {
 				require.NotNil(t, in.xetReader())
 			} else {
 				require.Nil(t, in.xetReader())
 			}
 
-			if !tc.want {
-				// Simulate a schedule left by an earlier enabled configuration.
-				require.NoError(t, in.queue.SetSchedule(ctx, xet.IndexSchedule()))
-			}
-			require.NoError(t, in.registerXetIndexSchedule(ctx))
 			schedules, err := in.queue.Schedules(ctx)
 			require.NoError(t, err)
 			found := false

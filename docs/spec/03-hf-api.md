@@ -127,9 +127,11 @@ hf_xet caches the shards it uploaded for 21 days, and later uploads from the sam
 
 huggingface_hub downloads a file through Xet only when the server names the Xet file hash of the file. It does not download a file of more than 50 GB through plain HTTP (rule 14). So Hangar offers Xet downloads for LFS files of at least `xet.download_min_size` when Xet downloads are enabled. The default threshold is 1 GiB for the filesystem backend and S3 `proxy` mode. S3 `redirect` mode defaults to 0, which turns Xet downloads and read indexing off.
 
-Set `xet.download_min_size` to a positive value to opt in. A value of 0 turns both off on every backend. While Xet downloads are off, Hangar does not schedule the `xet.index` Job or index stored objects. Hangar does not store the data a second time:
+Set `xet.download_min_size` to a positive value to opt in. A value of 0 turns both off on every backend. While Xet downloads are off, Hangar does not schedule the `xet.index` Job or index stored objects.
 
 In S3 `redirect` mode, enabling Xet downloads makes hf_xet fetch xorb data through Hangar. The file bytes therefore stream through Hangar instead of going straight from the bucket. Leaving Xet downloads off keeps the redirect path direct. The filesystem backend and S3 `proxy` mode already stream through Hangar, so their Xet downloads remain on by default.
+
+Hangar does not store the data a second time:
 
 1. When Xet downloads are enabled, the recurring `xet.index` Job (every minute) reads each verified LFS object of at least `xet.download_min_size` that has no read index. It cuts the object into chunks (the same content-defined chunking as hf_xet) and groups the chunks, in order, into virtual xorbs of at most 64 MiB. It stores the read index under `xet/index/<oid>`: the file hash, one entry for each virtual xorb, and the length of each chunk. It computes the SHA-256 of the object at the same time, and refuses an object that does not match its OID. It records the file hash in `xet_indexes(oid, xet_hash, size)`. When an object cannot be indexed, the Job records it in `xet_index_failures` and tries again after one hour. The wait doubles after each failure, up to one week.
 2. `resolve` and the tree listing name the file hash (`X-Xet-Hash`, `xetHash`) of a present LFS file that has a read index. `resolve` also sends `Link: <public_url>/api/{type}s/{ns}/{name}/xet-read-token/{rev}; rel="xet-auth"`.

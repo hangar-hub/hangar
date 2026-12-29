@@ -338,6 +338,18 @@ func TestIndexMissingAndPrune(t *testing.T) {
 	hashes, err := svc.FileHashes(ctx, []string{e.oid, smallOID})
 	require.NoError(t, err)
 	require.Len(t, hashes, 1)
+
+	// Even with an existing read index, a disabled service refuses Xet reads.
+	disabledHashes, err = disabled.FileHashes(ctx, []string{e.oid})
+	require.NoError(t, err)
+	require.Empty(t, disabledHashes)
+	_, err = disabled.IssueReadToken(ctx, xet.TokenRequest{Principal: alice(), Repo: aliceRepo, RepoUUID: e.repoID, Revision: "main"})
+	require.ErrorIs(t, err, xet.ErrUnknownFile)
+	_, err = disabled.Reconstruct(ctx, e.readClaims(t, e.repoID), hashes[e.oid], nil)
+	require.ErrorIs(t, err, xet.ErrUnknownFile)
+	_, _, _, err = disabled.OpenXorbData(ctx, xet.XorbRef{OID: e.oid}, nil)
+	require.ErrorIs(t, err, xet.ErrUnknownFile)
+
 	res, err = svc.IndexMissing(ctx, nil)
 	require.NoError(t, err)
 	require.Zero(t, res.Indexed, "an indexed object is not indexed again")
