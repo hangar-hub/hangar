@@ -169,7 +169,7 @@ Xet upload ingestion.
 | `xet.token_ttl`<br>`HANGAR_XET_TOKEN_TTL` | duration | `1h` | Lifetime of Xet write tokens. |
 | `xet.xorb_retention`<br>`HANGAR_XET_XORB_RETENTION` | duration | `672h` | How long xorbs are kept after their last use, so clients can deduplicate against them. Keep it longer than hf_xet's 21-day shard cache. |
 | `xet.max_file_size`<br>`HANGAR_XET_MAX_FILE_SIZE` | size | `50GiB` | Largest file a Xet upload may describe. One shard may rebuild at most four times this, counting only files not uploaded before; larger uploads get 413. |
-| `xet.download_min_size`<br>`HANGAR_XET_DOWNLOAD_MIN_SIZE` | size | `1GiB` | LFS files of at least this size download through Xet: Hangar indexes them and names their Xet file hash. huggingface_hub downloads files over 50 GB only through Xet. 0 turns Xet downloads off. |
+| `xet.download_min_size`<br>`HANGAR_XET_DOWNLOAD_MIN_SIZE` | size | `1GiB (filesystem backend and S3 proxy mode), 0 (S3 redirect mode)` | LFS files of at least this size download through Xet: Hangar indexes them and names their Xet file hash. The default is 1GiB for the filesystem backend and S3 proxy mode, and 0 for S3 redirect mode. Set a positive value to opt in with S3 redirect mode. huggingface_hub downloads files over 50 GB only through Xet. 0 turns Xet downloads and read indexing off. |
 
 ## `jobs`
 

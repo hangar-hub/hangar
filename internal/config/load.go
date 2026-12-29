@@ -20,6 +20,8 @@ import (
 // file path instead of the --config flag.
 const ConfigFileEnv = "HANGAR_CONFIG"
 
+const xetDownloadMinSizeKey = "xet.download_min_size"
+
 // envIgnorePrefixes are HANGAR_* variables that are not configuration keys:
 // the config file, test settings and the client commands' HANGAR_CLI_*
 // variables (internal/cli).
@@ -65,6 +67,9 @@ func Load(opts LoadOptions) (*Config, error) {
 	if err := k.Load(confmap.Provider(toMap(reflect.ValueOf(Default())), "."), nil); err != nil {
 		return nil, fmt.Errorf("load defaults: %w", err)
 	}
+	// Leave the threshold out of the defaults so Load can distinguish an
+	// omitted key from an explicit value, including the reserved marker.
+	k.Delete(xetDownloadMinSizeKey)
 	if path != "" {
 		if err := k.Load(file.Provider(path), yaml.Parser()); err != nil {
 			errs.addf("read config file %s: %v", path, err)
@@ -150,6 +155,11 @@ func Load(opts LoadOptions) (*Config, error) {
 	if len(errs) > 0 {
 		return nil, errs
 	}
+	cfg.Xet.downloadMinSizeExplicit = k.Exists(xetDownloadMinSizeKey)
+	if !cfg.Xet.downloadMinSizeExplicit {
+		cfg.Xet.DownloadMinSize = xetDownloadMinSizeAuto
+	}
+	cfg.ApplyStorageDefaults()
 	return &cfg, nil
 }
 

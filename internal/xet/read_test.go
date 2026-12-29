@@ -300,7 +300,8 @@ func TestXetReadRefusals(t *testing.T) {
 
 // TestIndexMissingAndPrune runs the xet.index logic over the objects GC
 // knows: it indexes a large verified object, skips a small one, and GC
-// removes the index once the object is gone.
+// removes the index once the object is gone. A disabled service does no
+// indexing.
 func TestIndexMissingAndPrune(t *testing.T) {
 	e := newReadEnv(t, 2<<20)
 	ctx := context.Background()
@@ -314,6 +315,19 @@ func TestIndexMissingAndPrune(t *testing.T) {
 		_, err := e.db.NewInsert().Model(&db.LFSObject{OID: oid, Size: size, StorageKey: "lfs/" + oid, VerifiedAt: &now, LastReferencedAt: now}).Exec(ctx)
 		require.NoError(t, err)
 	}
+	// A disabled service returns before reading or indexing the stored object.
+	disabled, err := xet.New(xet.Options{DB: e.db, Blobs: e.blobs, LFS: e.gc, InstanceKey: testKey, CASURL: "https://hangar.example.com/xet-cas",
+		Now: e.clock, DownloadMinSize: 0})
+	require.NoError(t, err)
+	disabledRes, err := disabled.IndexMissing(ctx, nil)
+	require.NoError(t, err)
+	require.Equal(t, xet.IndexResult{}, disabledRes)
+	disabledHashes, err := disabled.FileHashes(ctx, []string{e.oid})
+	require.NoError(t, err)
+	require.Empty(t, disabledHashes)
+	_, err = e.blobs.Stat(ctx, xet.IndexKey(e.oid))
+	require.ErrorIs(t, err, blob.ErrNotFound)
+
 	svc, err := xet.New(xet.Options{DB: e.db, Blobs: e.blobs, LFS: e.gc, InstanceKey: testKey, CASURL: "https://hangar.example.com/xet-cas",
 		Now: e.clock, DownloadMinSize: 1 << 20})
 	require.NoError(t, err)

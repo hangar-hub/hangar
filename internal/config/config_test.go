@@ -41,6 +41,87 @@ func TestDefaultsValidateWithRequiredKeys(t *testing.T) {
 	require.Len(t, key, 32)
 }
 
+func TestXetDownloadDefaultsFollowStorage(t *testing.T) {
+	tests := []struct {
+		name string
+		set  []string
+		want config.ByteSize
+	}{
+		{name: "filesystem", want: config.GiB},
+		{name: "S3 proxy", set: []string{"storage.backend=s3", "storage.s3.download_mode=proxy"}, want: config.GiB},
+		{name: "S3 redirect", set: []string{"storage.backend=s3", "storage.s3.download_mode=redirect"}, want: 0},
+		{name: "S3 redirect opts in", set: []string{"storage.backend=s3", "storage.s3.download_mode=redirect", "xet.download_min_size=1GiB"}, want: config.GiB},
+		{name: "S3 redirect custom threshold", set: []string{"storage.backend=s3", "storage.s3.download_mode=redirect", "xet.download_min_size=2GiB"}, want: 2 * config.GiB},
+		{name: "filesystem opts out", set: []string{"xet.download_min_size=0"}, want: 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := config.Load(config.LoadOptions{Env: validEnv(), Set: tc.set})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, cfg.Xet.DownloadMinSize)
+		})
+	}
+}
+
+func TestXetDownloadDefaultsResolveDirectConfig(t *testing.T) {
+	tests := []struct {
+		name          string
+		backend, mode string
+		set           bool
+		min, want     config.ByteSize
+	}{
+		{name: "filesystem", backend: config.BackendFS, want: config.GiB},
+		{name: "S3 proxy", backend: config.BackendS3, mode: config.DownloadProxy, want: config.GiB},
+		{name: "S3 redirect", backend: config.BackendS3, mode: config.DownloadRedir, want: 0},
+		{name: "S3 redirect opts in", backend: config.BackendS3, mode: config.DownloadRedir, set: true, min: config.GiB, want: config.GiB},
+		{name: "filesystem opts out", backend: config.BackendFS, set: true, min: 0, want: 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Storage.Backend = tc.backend
+			cfg.Storage.S3.DownloadMode = tc.mode
+			if tc.set {
+				cfg.Xet.DownloadMinSize = tc.min
+			}
+			cfg.ApplyStorageDefaults()
+			require.Equal(t, tc.want, cfg.Xet.DownloadMinSize)
+		})
+	}
+}
+
+func TestXetDownloadMinSizeExplicitSources(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "hangar.yaml")
+	require.NoError(t, os.WriteFile(file, []byte(`storage:
+  backend: s3
+  s3:
+    download_mode: redirect
+xet:
+  download_min_size: 2GiB
+`), 0o600))
+	cfg, err := config.Load(config.LoadOptions{File: file, Env: validEnv()})
+	require.NoError(t, err)
+	require.Equal(t, 2*config.GiB, cfg.Xet.DownloadMinSize, "YAML opts in with redirect")
+
+	cfg, err = config.Load(config.LoadOptions{Env: append(validEnv(),
+		"HANGAR_STORAGE_BACKEND=s3",
+		"HANGAR_STORAGE_S3_DOWNLOAD_MODE=redirect",
+		"HANGAR_XET_DOWNLOAD_MIN_SIZE=0",
+	)})
+	require.NoError(t, err)
+	require.Zero(t, cfg.Xet.DownloadMinSize, "an explicit environment zero stays off")
+
+	require.NoError(t, os.WriteFile(file, []byte("xet:\n  download_min_size: -1\n"), 0o600))
+	cfg, err = config.Load(config.LoadOptions{File: file, Env: validEnv()})
+	require.NoError(t, err)
+	require.ErrorContains(t, cfg.Validate(), "xet.download_min_size cannot be negative")
+
+	require.NoError(t, os.WriteFile(file, []byte("xet:\n  download_min_size: -9223372036854775808\n"), 0o600))
+	cfg, err = config.Load(config.LoadOptions{File: file, Env: validEnv()})
+	require.NoError(t, err)
+	require.ErrorContains(t, cfg.Validate(), "xet.download_min_size cannot be negative")
+}
+
 func TestValidateReportsEveryError(t *testing.T) {
 	cfg := config.Default()
 	cfg.Server.Role = "web" // with SQLite

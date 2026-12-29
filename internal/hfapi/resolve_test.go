@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/hangar-hub/hangar/internal/auth"
+	"github.com/hangar-hub/hangar/internal/blob"
 	"github.com/hangar-hub/hangar/internal/blob/blobtest"
 	"github.com/hangar-hub/hangar/internal/hfapi"
 	"github.com/hangar-hub/hangar/internal/hfapi/hfapitest"
@@ -23,6 +24,7 @@ import (
 	"github.com/hangar-hub/hangar/internal/repo"
 	"github.com/hangar-hub/hangar/internal/repo/repotest"
 	"github.com/hangar-hub/hangar/internal/scan"
+	"github.com/hangar-hub/hangar/internal/xet"
 )
 
 const configJSON = `{"model_type": "bert"}` + "\n"
@@ -30,6 +32,22 @@ const configJSON = `{"model_type": "bert"}` + "\n"
 func sha256hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+type xetReaderStub struct{ hashes map[string]string }
+
+func (x xetReaderStub) IssueReadToken(context.Context, xet.TokenRequest) (xet.Token, error) {
+	return xet.Token{}, nil
+}
+func (x xetReaderStub) VerifyToken(context.Context, string) (*xet.Claims, error) { return nil, nil }
+func (x xetReaderStub) FileHashes(context.Context, []string) (map[string]string, error) {
+	return x.hashes, nil
+}
+func (x xetReaderStub) Reconstruct(context.Context, *xet.Claims, string, *blob.Range) (*xet.Reconstruction, error) {
+	return nil, nil
+}
+func (x xetReaderStub) OpenXorbData(context.Context, xet.XorbRef, *blob.Range) (io.ReadCloser, blob.Range, int64, error) {
+	return nil, blob.Range{}, 0, nil
 }
 
 func TestResolveRegularFile(t *testing.T) {
@@ -159,6 +177,45 @@ func TestResolveLFSFile(t *testing.T) {
 	r = e.Request(t, http.MethodGet, "/alice/lfs/resolve/main/model.safetensors", "", "", "Range", "bytes=0-9")
 	require.Equal(t, http.StatusPartialContent, r.StatusCode)
 	require.Equal(t, "wwwwwwwwww", string(readBody(t, r)))
+}
+
+func TestResolveXetDataRequiresReader(t *testing.T) {
+	t.Parallel()
+	weights := strings.Repeat("x", 300)
+	oid := sha256hex(weights)
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+	}{
+		{name: "disabled", enabled: false},
+		{name: "enabled", enabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := blobtest.NewFake()
+			store.PresignBaseURL = "https://blobs.example"
+			e := newEnv(t, func(o *hfapitest.Options) {
+				fake := repotest.NewFake(t)
+				fake.LFS = repotest.NewFakeLFS(store)
+				o.Repos, o.LFS = fake, fake.LFS
+				o.Settings = func(s *hfapi.Settings) { s.RedirectDownloads = true }
+				o.Deps = func(d *hfapi.Deps) {
+					if tc.enabled {
+						d.XetReader = xetReaderStub{hashes: map[string]string{oid: "test-xet-hash"}}
+					}
+				}
+			})
+			seed(t, e, "alice", modelID("alice", "xet"), model.VisibilityPublic, map[string]string{"model.safetensors": weights})
+			r := e.Request(t, http.MethodHead, "/alice/xet/resolve/main/model.safetensors", "", "")
+			require.Equal(t, http.StatusFound, r.StatusCode)
+			if tc.enabled {
+				require.Equal(t, "test-xet-hash", r.Header.Get("X-Xet-Hash"))
+				require.Contains(t, r.Header.Get("Link"), `rel="xet-auth"`)
+			} else {
+				require.Empty(t, r.Header.Get("X-Xet-Hash"))
+				require.Empty(t, r.Header.Get("Link"))
+			}
+		})
+	}
 }
 
 func TestResolveRedirectMode(t *testing.T) {

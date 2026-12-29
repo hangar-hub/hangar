@@ -18,7 +18,8 @@ type Field struct {
 	Env string
 	// Type is a short type name: string, bool, int, size, duration, list or map.
 	Type string
-	// Default is the default value, formatted as it would appear in YAML.
+	// Default is the default value formatted as it would appear in YAML, or
+	// a description of conditional defaults.
 	Default string
 	// Description is the text from the `desc` tag.
 	Description string
@@ -115,7 +116,7 @@ func formatDuration(d time.Duration) string {
 }
 
 // Fields returns every configuration key in document order, with defaults
-// from Default().
+// from Default() and default tags.
 func Fields() []Field {
 	def := Default()
 	var out []Field
@@ -156,11 +157,15 @@ func walk(v reflect.Value, t reflect.Type, prefix string, envOK bool, out *[]Fie
 			*out = append(*out, Field{Key: key, Env: envFor(key, envOK), Type: typeName(ft), Default: formatValue(fv), Description: sf.Tag.Get("desc"), kind: ft})
 			walk(reflect.Value{}, ft.Elem(), key+"[]", false, out)
 		default:
+			defaultValue := formatValue(fv)
+			if override := sf.Tag.Get("default"); override != "" {
+				defaultValue = override
+			}
 			*out = append(*out, Field{
 				Key:         key,
 				Env:         envFor(key, envOK),
 				Type:        typeName(ft),
-				Default:     formatValue(fv),
+				Default:     defaultValue,
 				Description: sf.Tag.Get("desc"),
 				Secret:      sf.Tag.Get("secret") == "true",
 				kind:        ft,

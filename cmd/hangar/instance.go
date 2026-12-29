@@ -122,6 +122,7 @@ var (
 // newInstance builds every service. It does not start the worker or serve
 // HTTP; serve and the admin commands decide what runs.
 func newInstance(ctx context.Context, cfg *config.Config, tel *telemetry.Telemetry, d *db.DB, blobs blob.Store) (*instance, error) {
+	cfg.ApplyStorageDefaults()
 	in := &instance{cfg: cfg, log: tel.Logger, tel: tel, db: d}
 	inst := tel.Instruments
 	var err error
@@ -342,7 +343,7 @@ func (in *instance) registerJobs(ctx context.Context) error {
 		func() error { return in.xet.RegisterJobs(in.reg) },
 		func() error { return in.queue.SetSchedule(ctx, xet.GCSchedule(cfg.GC.Schedule)) },
 		// xet.index: read indexes for Xet downloads.
-		func() error { return in.queue.SetSchedule(ctx, xet.IndexSchedule()) },
+		func() error { return in.registerXetIndexSchedule(ctx) },
 	}
 	if in.pipeline != nil {
 		// dataset.convert and dataset.stats (W10).
@@ -354,6 +355,16 @@ func (in *instance) registerJobs(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// registerXetIndexSchedule enables the recurring index Job when Xet downloads
+// are on. It removes an existing schedule when they are off, so a restart does
+// not leave the Job enabled.
+func (in *instance) registerXetIndexSchedule(ctx context.Context) error {
+	if in.cfg.Xet.DownloadMinSize <= 0 {
+		return in.queue.DeleteSchedule(ctx, jobs.KindXetIndex, xet.IndexJobKey)
+	}
+	return in.queue.SetSchedule(ctx, xet.IndexSchedule())
 }
 
 // afterIndex runs after each index Job (W7's hook): it resolves the
@@ -723,7 +734,7 @@ func (disabledViewer) Croissant(context.Context, model.Principal, model.RepoID) 
 // xetReader returns the Xet read path, or nil when xet.download_min_size
 // turns Xet downloads off.
 func (in *instance) xetReader() xet.Reader {
-	if in.cfg.Xet.DownloadMinSize == 0 {
+	if in.cfg.Xet.DownloadMinSize <= 0 {
 		return nil
 	}
 	return in.xet

@@ -30,6 +30,7 @@ import (
 	"github.com/hangar-hub/hangar/internal/repo"
 	"github.com/hangar-hub/hangar/internal/telemetry"
 	"github.com/hangar-hub/hangar/internal/upstream"
+	"github.com/hangar-hub/hangar/internal/xet"
 )
 
 // newTestInstance builds a full Instance over a migrated SQLite database
@@ -95,6 +96,43 @@ func TestDisabledViewerAnswersNotFound(t *testing.T) {
 	in := newTestInstance(t, func(c *config.Config) { c.Viewer.Enabled = false })
 	require.Nil(t, in.viewer)
 	require.Nil(t, in.pipeline)
+}
+
+func TestXetReadPathAndIndexScheduleFollowSetting(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		min  config.ByteSize
+		want bool
+	}{
+		{name: "disabled", min: 0, want: false},
+		{name: "enabled", min: config.GiB, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			in := newTestInstance(t, func(c *config.Config) { c.Xet.DownloadMinSize = tc.min })
+			if tc.want {
+				require.NotNil(t, in.xetReader())
+			} else {
+				require.Nil(t, in.xetReader())
+			}
+
+			if !tc.want {
+				// Simulate a schedule left by an earlier enabled configuration.
+				require.NoError(t, in.queue.SetSchedule(ctx, xet.IndexSchedule()))
+			}
+			require.NoError(t, in.registerXetIndexSchedule(ctx))
+			schedules, err := in.queue.Schedules(ctx)
+			require.NoError(t, err)
+			found := false
+			for _, schedule := range schedules {
+				if schedule.Kind == jobs.KindXetIndex && schedule.Key == xet.IndexJobKey {
+					found = true
+					require.True(t, schedule.Enabled)
+				}
+			}
+			require.Equal(t, tc.want, found)
+		})
+	}
 }
 
 func TestHubPullErrorMapsUpstreamErrors(t *testing.T) {

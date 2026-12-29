@@ -241,7 +241,10 @@ type XetConfig struct {
 	TokenTTL        time.Duration `koanf:"token_ttl" desc:"Lifetime of Xet write tokens."`
 	XorbRetention   time.Duration `koanf:"xorb_retention" desc:"How long xorbs are kept after their last use, so clients can deduplicate against them. Keep it longer than hf_xet's 21-day shard cache."`
 	MaxFileSize     ByteSize      `koanf:"max_file_size" desc:"Largest file a Xet upload may describe. One shard may rebuild at most four times this, counting only files not uploaded before; larger uploads get 413."`
-	DownloadMinSize ByteSize      `koanf:"download_min_size" desc:"LFS files of at least this size download through Xet: Hangar indexes them and names their Xet file hash. huggingface_hub downloads files over 50 GB only through Xet. 0 turns Xet downloads off."`
+	DownloadMinSize ByteSize      `koanf:"download_min_size" default:"1GiB (filesystem backend and S3 proxy mode), 0 (S3 redirect mode)" desc:"LFS files of at least this size download through Xet: Hangar indexes them and names their Xet file hash. The default is 1GiB for the filesystem backend and S3 proxy mode, and 0 for S3 redirect mode. Set a positive value to opt in with S3 redirect mode. huggingface_hub downloads files over 50 GB only through Xet. 0 turns Xet downloads and read indexing off."`
+	// downloadMinSizeExplicit distinguishes an explicit reserved marker from
+	// the automatic default when configuration is loaded.
+	downloadMinSizeExplicit bool
 }
 
 // JobsConfig configures Job workers.
@@ -284,8 +287,32 @@ type TelemetryConfig struct {
 	LogLevel         string `koanf:"log_level" desc:"Minimum log level: debug, info, warn or error."`
 }
 
-// Default returns the configuration with every default applied. It matches
-// the YAML example in docs/spec/02-architecture.md.
+const (
+	defaultXetDownloadMinSize = 1 * GiB
+	xetDownloadMinSizeAuto    = ByteSize(-1 << 63)
+)
+
+// defaultXetDownloadMinSizeFor returns the threshold used when the operator
+// does not set xet.download_min_size. S3 redirect is opt-in so an upgrade
+// does not move bucket traffic through Hangar.
+func defaultXetDownloadMinSizeFor(storage StorageConfig) ByteSize {
+	if storage.Backend == BackendS3 && storage.S3.DownloadMode == DownloadRedir {
+		return 0
+	}
+	return defaultXetDownloadMinSize
+}
+
+// ApplyStorageDefaults resolves defaults that depend on the selected storage
+// backend. An explicit threshold, including 0, is preserved.
+func (c *Config) ApplyStorageDefaults() {
+	if !c.Xet.downloadMinSizeExplicit && c.Xet.DownloadMinSize == xetDownloadMinSizeAuto {
+		c.Xet.DownloadMinSize = defaultXetDownloadMinSizeFor(c.Storage)
+	}
+}
+
+// Default returns the base configuration with defaults applied. Load and
+// ApplyStorageDefaults resolve defaults that depend on the storage backend.
+// It matches the YAML example in docs/spec/02-architecture.md.
 func Default() Config {
 	return Config{
 		Server: ServerConfig{
@@ -349,7 +376,7 @@ func Default() Config {
 			VerifyWait:         10 * time.Minute,
 		},
 		HFAPI: HFAPIConfig{RegularUploadMax: 10 * MiB, CommitInlineMax: 1 * GiB, Xet: XetIngest},
-		Xet:   XetConfig{TokenTTL: time.Hour, XorbRetention: 672 * time.Hour, MaxFileSize: 50 * GiB, DownloadMinSize: 1 * GiB},
+		Xet:   XetConfig{TokenTTL: time.Hour, XorbRetention: 672 * time.Hour, MaxFileSize: 50 * GiB, DownloadMinSize: xetDownloadMinSizeAuto},
 		Jobs:  JobsConfig{Workers: 4, Lease: 60 * time.Second},
 		GC:    GCConfig{Schedule: "0 3 * * *", GracePeriod: 168 * time.Hour},
 		Repos: ReposConfig{RestoreWindow: 168 * time.Hour},
