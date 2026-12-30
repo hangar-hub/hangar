@@ -153,6 +153,18 @@ func TestScanTreatsExtensionCodesAsUnnamedImports(t *testing.T) {
 	}
 }
 
+// A protocol 0 GET takes a signed decimal index. The import before it must
+// still be reported.
+func TestScanNegativeMemoGet(t *testing.T) {
+	for _, scan := range []func(io.Reader) (pickle.Result, error){pickle.Scan, pickle.ScanJoblib} {
+		for _, get := range []string{"g-1\n", "g-64\n", "g-100\n", "g-9223372036854775808\n"} {
+			res, err := scan(strings.NewReader("cos\nsystem\np0\n" + get + "."))
+			require.ErrorIs(t, err, pickle.ErrInvalid, get)
+			require.Equal(t, pickle.Unsafe, res.Worst(), get)
+		}
+	}
+}
+
 func FuzzScan(f *testing.F) {
 	for _, seed := range [][]byte{
 		scantest.TorchStateDict(), scantest.Protocol4Benign(), scantest.OSSystemProtocol0(), scantest.PosixSystemStackGlobal(),
@@ -160,7 +172,7 @@ func FuzzScan(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
-	for _, seed := range [][]byte{scantest.JoblibHiddenOSSystem(), scantest.JoblibFramedOSSystem()} {
+	for _, seed := range [][]byte{scantest.JoblibHiddenOSSystem(), scantest.JoblibFramedOSSystem(), []byte("cos\nsystem\np0\ng-100\n.")} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
