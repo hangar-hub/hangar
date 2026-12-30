@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.4.3](https://github.com/hangar-hub/hangar/compare/v1.4.2...v1.4.3) (2026-12-30)
+
+
+### Bug fixes
+
+* **blob:** close multipart parts before removing the upload directory ([#127](https://github.com/hangar-hub/hangar/issues/127)) ([7ae1f8e](https://github.com/hangar-hub/hangar/commit/7ae1f8e3eb42a0f65d368d5697dd14e7f490b017))
+* **cli:** hash files of the shared blob store on import ([#130](https://github.com/hangar-hub/hangar/issues/130)) ([052b277](https://github.com/hangar-hub/hangar/commit/052b27770532e21a72a7e5e9813e85ceafbd0840))
+* **docs:** redirect the version that latest names to /latest/, so each page has one address ([#84](https://github.com/hangar-hub/hangar/issues/84)) ([d5465e0](https://github.com/hangar-hub/hangar/commit/d5465e025016a19b4466f2de614641c7fca54ab1))
+* **docs:** wait only for changed pages in scripts/indexnow.py, and say why a page does not match ([#82](https://github.com/hangar-hub/hangar/issues/82)) ([0007e89](https://github.com/hangar-hub/hangar/commit/0007e8926d391e6618a014a340511f39e34bffb3))
+* **scan:** report a negative memo index as an invalid pickle instead of panicking ([#142](https://github.com/hangar-hub/hangar/issues/142)) ([b25e855](https://github.com/hangar-hub/hangar/commit/b25e855b0e771eaf1ba4dd4bc76858a40abdb6f8))
+* **ui:** offer the Members role control for OIDC-sourced memberships ([#120](https://github.com/hangar-hub/hangar/issues/120)) ([d47146e](https://github.com/hangar-hub/hangar/commit/d47146ed43270d70c1f3c36e43d2a0a897b8004b))
+* **ui:** remember the list layout across pages ([#108](https://github.com/hangar-hub/hangar/issues/108)) ([35581e9](https://github.com/hangar-hub/hangar/commit/35581e93d9ddc5c2257c3c1d20c142e546e5172d))
+* update Go, golang.org/x/net and brotli for published vulnerabilities ([#131](https://github.com/hangar-hub/hangar/issues/131)) ([0b80cd6](https://github.com/hangar-hub/hangar/commit/0b80cd62a1e987c8b20e0b60ca1a25c45ec49427))
+* **upstream:** report Pull-through transfer progress on the backup Job ([#114](https://github.com/hangar-hub/hangar/issues/114)) ([9739eb9](https://github.com/hangar-hub/hangar/commit/9739eb9c47f2d653d2865ddb7e9af3f71ca86b98))
+
+
+### Dependencies
+
+* bump github.com/go-jose/go-jose/v4 from 4.1.4 to 4.1.6 ([#80](https://github.com/hangar-hub/hangar/issues/80)) ([383e033](https://github.com/hangar-hub/hangar/commit/383e033be7e51e109fa2ebc28346b3453cb8b83b))
+* bump github.com/klauspost/compress from 1.20.1 to 1.20.2 ([#109](https://github.com/hangar-hub/hangar/issues/109)) ([9704ffc](https://github.com/hangar-hub/hangar/commit/9704ffcad3d94249bdad8f5fcd71ebb9f58f31cf))
+* bump mkdocs-material from 9.7.7 to 9.8.1 in /docs ([#104](https://github.com/hangar-hub/hangar/issues/104)) ([3ffdf21](https://github.com/hangar-hub/hangar/commit/3ffdf2142e3d23fb3d629417720e26f66143b09c))
+* bump the actions group across 1 directory with 15 updates ([#126](https://github.com/hangar-hub/hangar/issues/126)) ([5264749](https://github.com/hangar-hub/hangar/commit/52647491572ca86fed84940c7bee2ee80ac8597e))
+* bump the compat group across 1 directory with 5 updates ([#100](https://github.com/hangar-hub/hangar/issues/100)) ([866c6d6](https://github.com/hangar-hub/hangar/commit/866c6d6d38cbe01a3e9ea0c3470c035ff74987e8))
+* bump the OpenTelemetry modules to 1.48.0 for published vulnerabilities ([#141](https://github.com/hangar-hub/hangar/issues/141)) ([ae8ee98](https://github.com/hangar-hub/hangar/commit/ae8ee98d77a09374746021f248aae51f991bae78))
+* bump vite from 8.3.4 to 8.3.7 in /ui ([#118](https://github.com/hangar-hub/hangar/issues/118)) ([d701bcd](https://github.com/hangar-hub/hangar/commit/d701bcd6a675621d2a5253e366caed028c50d554))
+
 ## [1.4.2](https://github.com/hangar-hub/hangar/compare/v1.4.1...v1.4.2) (2026-10-28)
 
 
