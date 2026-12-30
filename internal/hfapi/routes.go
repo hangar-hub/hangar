@@ -77,6 +77,9 @@ func (h *Handler) serveRepoAPI(w http.ResponseWriter, r *http.Request, t model.R
 			http.MethodPost:   func(w http.ResponseWriter, r *http.Request) { h.like(w, r, ref, true) },
 			http.MethodDelete: func(w http.ResponseWriter, r *http.Request) { h.like(w, r, ref, false) },
 		})
+	case "xet-read-token":
+		rev, tail := takeRevision(args)
+		h.route(w, r, prefix+"/xet-read-token/{rev}", h.d.XetReader != nil && rev != "" && tail.len() == 0, methods{http.MethodGet: func(w http.ResponseWriter, r *http.Request) { h.xetReadToken(w, r, ref, rev) }})
 	case "xet-write-token":
 		rev, tail := takeRevision(args)
 		h.route(w, r, prefix+"/xet-write-token/{rev}", rev != "" && tail.len() == 0, methods{http.MethodGet: func(w http.ResponseWriter, r *http.Request) { h.xetWriteToken(w, r, ref, rev) }})
@@ -89,8 +92,6 @@ func (h *Handler) serveRepoAPI(w http.ResponseWriter, r *http.Request, t model.R
 	case "croissant":
 		h.route(w, r, prefix+"/croissant", t == model.RepoTypeDataset && args.len() == 0, methods{http.MethodGet: func(w http.ResponseWriter, r *http.Request) { h.croissant(w, r, ref) }})
 	default:
-		// xet-read-token is deliberately absent: Hangar never offers Xet
-		// downloads, so it answers 404 like any unknown path (contract §8.2).
 		h.notFound(w, r)
 	}
 }

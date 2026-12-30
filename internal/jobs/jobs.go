@@ -35,6 +35,8 @@ const (
 	KindDatasetConvert Kind = "dataset.convert"
 	KindDatasetStats   Kind = "dataset.stats"
 	KindXetGC          Kind = "xet.gc"
+	// KindXetIndex builds Xet read indexes of large LFS objects (internal/xet).
+	KindXetIndex       Kind = "xet.index"
 	KindWebhookDeliver Kind = "webhook.deliver"
 	KindZipExport      Kind = "zip.export"
 	KindRepoPurge      Kind = "repo.purge"
@@ -48,7 +50,7 @@ const (
 func AllKinds() []Kind {
 	return []Kind{KindPull, KindPullFile, KindMirrorSync, KindIndex, KindScan, KindGC, KindGitCompact,
 		KindLFSVerify, KindDatasetConvert, KindDatasetStats, KindXetGC, KindWebhookDeliver, KindZipExport,
-		KindRepoPurge, KindUploadExpire, KindAuthCleanup}
+		KindRepoPurge, KindUploadExpire, KindAuthCleanup, KindXetIndex}
 }
 
 // Status is a Job's state.

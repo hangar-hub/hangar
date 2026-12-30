@@ -4,7 +4,7 @@
 
 Every Hugging Face Hub endpoint that `huggingface_hub` and the libraries built on it call, and whether Hangar serves it. The compatibility suite in `compat/hf` writes this table from its own results, so every row marked supported is covered by a passing test against real clients.
 
-Tested with `huggingface_hub` 2.2.0: 65 endpoints supported and 5 not supported.
+Tested with `huggingface_hub` 2.2.0: 67 endpoints supported and 4 not supported.
 
 | Endpoint | Status | Covered by | Notes |
 |---|---|---|---|
@@ -56,7 +56,7 @@ Tested with `huggingface_hub` 2.2.0: 65 endpoints supported and 5 not supported.
 | `POST /api/{type}s/{repo}/tag/{rev}` | Supported | `test_branches_and_tags` |  |
 | `DELETE /api/{type}s/{repo}/tag/{tag}` | Supported | `test_branches_and_tags` |  |
 | `GET /api/{type}s/{repo}/tree/{rev}/{path}` | Supported | `test_snapshot_download_and_offline`, `test_tree_and_paths_info` |  |
-| `GET /api/{type}s/{repo}/xet-read-token/{rev}` | Not supported | - | Hangar never offers Xet downloads; downloads use plain HTTP. |
+| `GET /api/{type}s/{repo}/xet-read-token/{rev}` | Supported | `test_download_through_xet` |  |
 | `GET /api/{type}s/{repo}/xet-write-token/{rev}` | Supported | `test_upload_large_file_round_trip`, `test_xet_write_token` |  |
 | `POST /{repo}.git/info/lfs/objects/batch` | Supported | `test_upload_file_and_folder`, `test_upload_of_an_object_stored_in_another_users_private_repo` |  |
 | `POST /{repo}.git/info/lfs/objects/batch (basic, presigned MinIO URL, no Xet)` | Supported | `TestHubBasicUploadToMinIOWithoutXet` |  |
@@ -64,6 +64,7 @@ Tested with `huggingface_hub` 2.2.0: 65 endpoints supported and 5 not supported.
 | `GET /{repo}/resolve/{rev}/{path}` | Supported | `test_hf_hub_download_by_revision` |  |
 | `HEAD /{repo}/resolve/{rev}/{path}` | Supported | `test_hf_hub_download_by_revision` |  |
 | `GET /{repo}/resolve/{rev}/{path} (Range)` | Supported | `test_ranges_and_safetensors_metadata` |  |
+| `GET /{repo}/resolve/{rev}/{path} (Xet)` | Supported | `test_download_through_xet` |  |
 | `GET /{repo}/resolve/{rev}/{path} (no Xet)` | Supported | `test_download_with_hf_xet_installed` |  |
 | `GET /{repo}/resolve/{rev}/{path} (resume)` | Supported | `test_resume_partial_download` |  |
 | `HfFileSystem` | Supported | `test_datasets_load_dataset`, `test_hf_file_system` |  |
@@ -79,4 +80,4 @@ Tested with `huggingface_hub` 2.2.0: 65 endpoints supported and 5 not supported.
 | `bad token` | Supported | `test_bad_token` |  |
 | `hf upload` | Supported | `test_hf_download_and_upload` |  |
 
-Spaces, the Inference API, Hugging Face Jobs, Buckets and kernels, SSH git and Xet downloads are out of scope; see [What it is not](../index.md#what-it-is-not).
+Spaces, the Inference API, Hugging Face Jobs, Buckets and kernels and SSH git are out of scope; see [What it is not](../index.md#what-it-is-not).

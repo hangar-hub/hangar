@@ -218,8 +218,10 @@ const (
 	PrefixUploads = "uploads/"
 	PrefixTmp     = "tmp/"
 	PrefixXorbs   = "xet/xorbs/"
-	PrefixAvatars = "avatars/"
-	PrefixExports = "exports/"
+	// PrefixXetIndex holds Xet read indexes, one for each LFS object.
+	PrefixXetIndex = "xet/index/"
+	PrefixAvatars  = "avatars/"
+	PrefixExports  = "exports/"
 	// SentinelKey is the object /readyz stats to check the store is reachable.
 	SentinelKey = "hangar/sentinel"
 )

@@ -85,3 +85,32 @@ func TestReferenceXorb(t *testing.T) {
 	require.Equal(t, int64(63527244), res.Files[0].Size)
 	require.Equal(t, refSHA256, sha(e.objectBytes(t, refSHA256)))
 }
+
+// TestReferenceChunker chunks the reference CSV, rebuilt from the reference
+// xorb, and checks that the chunk boundaries, chunk hashes and file hash
+// are xet-core's.
+func TestReferenceChunker(t *testing.T) {
+	file := referenceXorb(t)
+	body := file[:len(file)-4] // see TestReferenceXorb
+	e := newEnv(t, dbtest.SQLite(t))
+	ctx := context.Background()
+	_, err := e.svc.PutXorb(ctx, e.claims, refXorbHash, bytes.NewReader(body), int64(len(body)))
+	require.NoError(t, err)
+	shard := readRef(t, refFile+".shard.verification-no-footer")
+	_, err = e.svc.AcceptShard(ctx, e.claims, bytes.NewReader(shard), int64(len(shard)), nil)
+	require.NoError(t, err)
+	csv := e.objectBytes(t, refSHA256)
+
+	want := refChunks(t)
+	var got []xet.Chunk
+	require.NoError(t, xet.SplitChunks(bytes.NewReader(csv), func(c []byte) error {
+		got = append(got, xet.Chunk{Hash: xet.ChunkHash(c), Size: uint64(len(c))})
+		return nil
+	}))
+	require.Len(t, got, len(want))
+	for i := range want {
+		require.Equal(t, want[i].Size, got[i].Size, "chunk %d", i)
+		require.Equal(t, want[i].Hash, got[i].Hash, "chunk %d", i)
+	}
+	require.Equal(t, refFileHash, xet.FileHash(got).String())
+}

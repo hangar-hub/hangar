@@ -179,6 +179,9 @@ func setString(k *koanf.Koanf, key, value string) error {
 	if !ok {
 		return errors.New("unknown configuration key")
 	}
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
 	switch {
 	case t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Struct:
 		var list []map[string]any
@@ -236,6 +239,10 @@ func toMap(v reflect.Value) map[string]any {
 		}
 		fv := v.Field(i)
 		switch {
+		case fv.Kind() == reflect.Pointer:
+			if !fv.IsNil() {
+				out[name] = fv.Elem().Interface()
+			}
 		case fv.Kind() == reflect.Struct && fv.Type() != durationType:
 			out[name] = toMap(fv)
 		case fv.Kind() == reflect.Map && fv.Type().Elem().Kind() == reflect.Struct:

@@ -31,6 +31,8 @@ type GCResult struct {
 	OrphansDeleted int64 `json:"orphans_deleted"`
 	// FilesPruned counts xet_files rows whose LFS object no longer exists.
 	FilesPruned int64 `json:"files_pruned"`
+	// IndexesPruned counts read indexes whose LFS object no longer exists.
+	IndexesPruned int64 `json:"indexes_pruned"`
 }
 
 // CollectGarbage deletes xorbs whose last reference is older than
@@ -56,8 +58,13 @@ func (s *Service) CollectGarbage(ctx context.Context, report func(GCResult)) (GC
 		return res, err
 	}
 	step()
+	if err := s.pruneIndexes(ctx, runStart, &res); err != nil {
+		return res, err
+	}
+	step()
 	s.log.InfoContext(ctx, "Xet garbage collection finished", "xorbs_deleted", res.XorbsDeleted,
-		"bytes_freed", res.BytesFreed, "orphans_deleted", res.OrphansDeleted, "files_pruned", res.FilesPruned)
+		"bytes_freed", res.BytesFreed, "orphans_deleted", res.OrphansDeleted, "files_pruned", res.FilesPruned,
+		"indexes_pruned", res.IndexesPruned)
 	return res, nil
 }
 
@@ -219,10 +226,13 @@ func (s *Service) HandleGC(ctx context.Context, _ *jobs.Job, progress jobs.Progr
 	return progress.SetResult(ctx, res)
 }
 
-// RegisterJobs registers the xet.gc handler. One run at a time per worker
-// is enough.
+// RegisterJobs registers the xet.gc and xet.index handlers. One run of
+// each at a time per worker is enough.
 func (s *Service) RegisterJobs(reg *jobs.Registry) error {
-	return reg.Register(jobs.KindXetGC, s.HandleGC, jobs.HandlerOptions{MaxAttempts: 3, Concurrency: 1})
+	if err := reg.Register(jobs.KindXetGC, s.HandleGC, jobs.HandlerOptions{MaxAttempts: 3, Concurrency: 1}); err != nil {
+		return err
+	}
+	return reg.Register(jobs.KindXetIndex, s.HandleIndex, jobs.HandlerOptions{MaxAttempts: 3, Concurrency: 1})
 }
 
 // GCSchedule returns the recurring xet.gc Job, run on cron (gc.schedule).
