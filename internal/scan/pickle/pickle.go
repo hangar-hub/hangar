@@ -334,6 +334,9 @@ func (m *memo) set(idx int64) (bool, error) {
 }
 
 func (m *memo) has(idx int64) bool {
+	if idx < 0 {
+		return false
+	}
 	if idx < maxMemoBits {
 		w := idx / 64
 		return int(w) < len(m.bits) && m.bits[w]&(uint64(1)<<(idx%64)) != 0
