@@ -403,8 +403,11 @@ func snapshotFiles(s cachedSnapshot) []localFile {
 			continue
 		}
 		lf := localFile{Path: p, Disk: disk, Size: st.Size()}
-		if name := filepath.Base(disk); model.IsSHA256(name) {
-			lf.SHA256 = name // blobs of LFS files are named by their SHA-256.
+		if name := filepath.Base(disk); model.IsSHA256(name) && !isSharedBlob(disk) {
+			// Blobs of LFS files are named by their SHA-256. Entries of the
+			// shared blob store are named by their Xet hash instead, so the
+			// import hashes those.
+			lf.SHA256 = name
 		}
 		files = append(files, lf)
 	}
