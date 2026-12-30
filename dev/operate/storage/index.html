@@ -59,7 +59,7 @@
 
     
     
-  <meta property="og:type" content="article"><meta property="og:site_name" content="Hangar"><meta property="og:locale" content="en_GB"><meta property="og:url" content="https://hangar.page/latest/operate/storage/"><meta property="og:title" content="Store models on S3, MinIO or local disk - Hangar"><meta property="og:description" content="Choose where Hangar stores model files: the filesystem or any S3-compatible store, with multipart upload clean-up, garbage collection and quotas."><meta property="og:image" content="https://hangar.page/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Store models on S3, MinIO or local disk", "description": "Choose where Hangar stores model files: the filesystem or any S3-compatible store, with multipart upload clean-up, garbage collection and quotas.", "url": "https://hangar.page/latest/operate/storage/", "mainEntityOfPage": "https://hangar.page/latest/operate/storage/", "inLanguage": "en-GB", "dateModified": "2026-10-26", "image": "https://hangar.page/og.png", "isPartOf": {"@type": "WebSite", "@id": "https://hangar.page/#website", "name": "Hangar", "url": "https://hangar.page/"}, "author": {"@type": "Organization", "@id": "https://hangar.page/#organization", "name": "Hangar", "url": "https://hangar.page/"}, "publisher": {"@type": "Organization", "@id": "https://hangar.page/#organization", "name": "Hangar", "url": "https://hangar.page/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Hangar", "item": "https://hangar.page/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://hangar.page/latest/"}, {"@type": "ListItem", "position": 3, "name": "Operate", "item": "https://hangar.page/latest/operate/"}, {"@type": "ListItem", "position": 4, "name": "Storage backends", "item": "https://hangar.page/latest/operate/storage/"}]}]}</script></head>
+  <meta property="og:type" content="article"><meta property="og:site_name" content="Hangar"><meta property="og:locale" content="en_GB"><meta property="og:url" content="https://hangar.page/latest/operate/storage/"><meta property="og:title" content="Store models on S3, MinIO or local disk - Hangar"><meta property="og:description" content="Choose where Hangar stores model files: the filesystem or any S3-compatible store, with multipart upload clean-up, garbage collection and quotas."><meta property="og:image" content="https://hangar.page/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "TechArticle", "headline": "Store models on S3, MinIO or local disk", "description": "Choose where Hangar stores model files: the filesystem or any S3-compatible store, with multipart upload clean-up, garbage collection and quotas.", "url": "https://hangar.page/latest/operate/storage/", "mainEntityOfPage": "https://hangar.page/latest/operate/storage/", "inLanguage": "en-GB", "dateModified": "2026-12-30", "image": "https://hangar.page/og.png", "isPartOf": {"@type": "WebSite", "@id": "https://hangar.page/#website", "name": "Hangar", "url": "https://hangar.page/"}, "author": {"@type": "Organization", "@id": "https://hangar.page/#organization", "name": "Hangar", "url": "https://hangar.page/"}, "publisher": {"@type": "Organization", "@id": "https://hangar.page/#organization", "name": "Hangar", "url": "https://hangar.page/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Hangar", "item": "https://hangar.page/"}, {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://hangar.page/latest/"}, {"@type": "ListItem", "position": 3, "name": "Operate", "item": "https://hangar.page/latest/operate/"}, {"@type": "ListItem", "position": 4, "name": "Storage backends", "item": "https://hangar.page/latest/operate/storage/"}]}]}</script></head>
   
   
     
@@ -1963,6 +1963,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#xet-downloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Xet downloads
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#slow-or-unreliable-links" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3246,6 +3257,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#xet-downloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Xet downloads
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#slow-or-unreliable-links" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3377,6 +3399,40 @@
 </tr>
 </tbody>
 </table>
+<h3 id="xet-downloads">Xet downloads<a class="headerlink" href="#xet-downloads" title="Permanent link">&para;</a></h3>
+<p>Xet downloads use the stored LFS objects to build read indexes, so Hangar does not keep a second copy of the file data. The default depends on the storage backend and download mode:</p>
+<table>
+<thead>
+<tr>
+<th>Backend and download mode</th>
+<th>Default</th>
+<th>Traffic</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Filesystem</td>
+<td>On, for files of at least 1 GiB</td>
+<td>Bytes already stream through Hangar.</td>
+</tr>
+<tr>
+<td>S3 <code>proxy</code></td>
+<td>On, for files of at least 1 GiB</td>
+<td>Bytes already stream through Hangar.</td>
+</tr>
+<tr>
+<td>S3 <code>redirect</code></td>
+<td>Off</td>
+<td>Clients fetch directly from the bucket.</td>
+</tr>
+</tbody>
+</table>
+<p>To opt in with S3 <code>redirect</code>, set a positive <code>xet.download_min_size</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">xet</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">download_min_size</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1GiB</span>
+</code></pre></div>
+<p>Set <code>xet.download_min_size: 0</code> to turn Xet downloads off on any backend. When Xet downloads are on, hf_xet fetches xorb data through Hangar. In <code>redirect</code> mode, this moves file traffic through Hangar instead of sending it straight from the bucket. When they are off, Hangar does not offer Xet data and does not run the recurring <code>xet.index</code> Job over stored objects.</p>
+<p>While Xet downloads are off in <code>redirect</code> mode, Hangar omits <code>X-Linked-Size</code> on redirects for files over 50 GB so <code>huggingface_hub</code> skips its 50 GB plain HTTP limit and downloads directly from the bucket. With Xet downloads on and a read index, the file downloads through Xet without that limit.</p>
 <h3 id="slow-or-unreliable-links">Slow or unreliable links<a class="headerlink" href="#slow-or-unreliable-links" title="Permanent link">&para;</a></h3>
 <p>Hangar often runs on home hardware and uploads to a cloud bucket over a home connection, where a connection can be reset or stall part of the way through a request. Hangar sends each multipart part and each single upload again when the connection fails, makes no progress for <code>stall_timeout</code>, or the store answers with a server error, <code>SlowDown</code> or <code>RequestTimeout</code>. It waits about 1 second before the first retry and doubles the wait each time, up to 30 seconds, for up to <code>retries</code> retries. Errors that describe the request itself, such as <code>AccessDenied</code> or a missing upload, are not retried.</p>
 <p>So that a retry can send the same bytes again, Hangar copies each part to a file in the temporary directory (<code>TMPDIR</code>, <code>/tmp</code> in the container image) while it sends it, and deletes the file when the part is done. Each upload in progress uses up to one part of space there: 16 MiB for objects up to 156 GiB, and more for larger objects. Parts read from a file or from memory are rewound instead of copied.</p>
