@@ -167,7 +167,13 @@ function Sidebar({ repo, cardData }: { repo: Repo; cardData: Record<string, unkn
           {s.quants?.length ? (
             <Row label="Quants">
               <span className="flex flex-wrap justify-end gap-1">
-                <QuantChips quants={s.quants} max={8} />
+                <QuantChips
+                  key={repo.id}
+                  quants={s.quants}
+                  max={8}
+                  present={new Set(s.present_quants)}
+                  expandable
+                />
               </span>
             </Row>
           ) : null}

@@ -1678,6 +1678,7 @@ components:
         architecture: {type: string}
         parameters: {type: integer, format: int64}
         quants: {type: array, items: {type: string}}
+        present_quants: {type: array, items: {type: string}, description: The quants whose GGUF files are all in the arsenal. Projectors are not counted.}
         context_length: {type: integer, format: int64}
         pipeline_tag: {type: string}
         library_name: {type: string}
@@ -1816,7 +1817,8 @@ components:
       properties:
         path: {type: string}
         type: {type: string, enum: [file, directory]}
-        size: {type: integer, format: int64}
+        size: {type: integer, format: int64, description: "The file size. For a directory in a listing that is not recursive, the total size of the files below it at every depth, whether in the Arsenal or not; 0 when held_size is absent."}
+        held_size: {type: integer, format: int64, description: "For a directory in a listing that is not recursive, the total size of the files below it that are in the Arsenal. Absent for files, and for a directory too large to sum."}
         oid: {type: string}
         lfs:
           type: object

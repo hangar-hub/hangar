@@ -1,9 +1,10 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { File, FilePlus, Folder, History, Upload } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
-import type { Repo, TreeEntry } from "@/api/types";
+import type { Job, Repo, TreeEntry } from "@/api/types";
 import { AppLink, useGo } from "@/components/AppLink";
+import { useMyJobs } from "@/components/JobsDrawer";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/form";
@@ -11,12 +12,25 @@ import { EmptyState, ErrorState, InlineError, LoadingRows } from "@/components/u
 import { type Column, DataTable } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatDateTime, relativeTime } from "@/lib/format";
+import { isActive } from "@/lib/jobs";
 import { errorMessage, unwrap } from "@/lib/problem";
 import { baseName, blobPath, joinPath, type RepoKind, repoPath, treePath } from "@/lib/repo";
 import { LfsBadge, NotPresentBadge, ScanBadge } from "../repos/badges";
 import { type RepoRef, repoKey, repoPathParams, useRefs, useRepo } from "../repos/hooks";
 import { UploadPanel } from "../upload/UploadPanel";
 import { Breadcrumbs, RefPicker, ZipButton } from "./common";
+
+/**
+ * The size of a tree entry. A folder shows the total of the files below it,
+ * and how much of it is in the Arsenal when that is less; a folder too large
+ * to sum shows Unknown.
+ */
+export function sizeLabel(e: TreeEntry): string {
+  if (e.type !== "directory") return formatBytes(e.size);
+  if (e.held_size === undefined) return "Unknown";
+  if (e.held_size < e.size) return `${formatBytes(e.held_size)} of ${formatBytes(e.size)}`;
+  return formatBytes(e.size);
+}
 
 function toBase64(text: string): string {
   const bytes = new TextEncoder().encode(text);
@@ -128,6 +142,33 @@ function NewFileDialog({ repo, branch, folder }: { repo: Repo; branch: string; f
   );
 }
 
+/**
+ * The active pull.file Jobs of a Repo, by file path: Pulls and Pull-through
+ * transfers that the user started. Other users' Jobs are not visible.
+ */
+export function pullingByPath(jobs: Job[] | undefined, repoId: string): Map<string, Job> {
+  const out = new Map<string, Job>();
+  for (const j of jobs ?? []) {
+    const path = j.payload?.path;
+    if (
+      j.kind === "pull.file" &&
+      isActive(j.status) &&
+      j.payload?.repo === repoId &&
+      typeof path === "string"
+    ) {
+      out.set(path, j);
+    }
+  }
+  return out;
+}
+
+/** A file that is being pulled: its progress, or Queued before it starts. */
+export function pullingLabel(j: Job): string {
+  const p = j.progress;
+  if (p.bytes_total > 0) return `Pulling ${Math.floor((100 * p.bytes_done) / p.bytes_total)}%`;
+  return j.status === "pending" ? "Pull queued" : "Pulling";
+}
+
 function PullFileButton({ repo, path }: { repo: Repo; path: string }) {
   const toast = useToast();
   const qc = useQueryClient();
@@ -195,6 +236,18 @@ export function TreePage({
     },
     getNextPageParam: (last) => last.next_cursor || undefined,
   });
+  const jobs = useMyJobs(Boolean(repo.data?.mirror));
+  const pulling = pullingByPath(jobs.data?.items, repo.data?.id ?? "");
+  // When a Pull of a listed file ends, list the folder again for its presence.
+  const qc = useQueryClient();
+  const pullCount = pulling.size;
+  const lastPullCount = useRef(pullCount);
+  useEffect(() => {
+    if (pullCount < lastPullCount.current) {
+      qc.invalidateQueries({ queryKey: [...repoKey({ kind, ns, name }), "tree"] });
+    }
+    lastPullCount.current = pullCount;
+  }, [pullCount, qc, kind, ns, name]);
   const r = repo.data;
   if (!r) return null;
   const entries = tree.data?.pages.flatMap((p) => p.items) ?? [];
@@ -227,9 +280,15 @@ export function TreePage({
               {n}
             </AppLink>
             {e.lfs ? <LfsBadge /> : null}
-            {!e.present ? <NotPresentBadge /> : null}
-            {!e.present && canPull && e.type === "file" ? (
-              <PullFileButton repo={r} path={e.path} />
+            {!e.present && pulling.has(e.path) ? (
+              <span className="tabular text-xs text-accent">
+                {pullingLabel(pulling.get(e.path) as Job)}
+              </span>
+            ) : !e.present ? (
+              <>
+                <NotPresentBadge />
+                {canPull && e.type === "file" ? <PullFileButton repo={r} path={e.path} /> : null}
+              </>
             ) : null}
             <ScanBadge status={e.scan_status} scope="file" hideSafe />
           </span>
@@ -239,10 +298,8 @@ export function TreePage({
     {
       key: "size",
       header: "Size",
-      className: "w-28 text-right max-md:text-left",
-      cell: (e) => (
-        <span className="tabular font-mono text-xs text-muted">{formatBytes(e.size)}</span>
-      ),
+      className: "w-44 text-right max-md:text-left",
+      cell: (e) => <span className="tabular font-mono text-xs text-muted">{sizeLabel(e)}</span>,
     },
     {
       key: "commit",
