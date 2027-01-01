@@ -81,19 +81,22 @@ export function JobsIndicator() {
       title="Jobs"
       description="Your Pulls, uploads and other background work."
       trigger={
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={`Jobs, ${active.length} running`}
-          className="relative"
-        >
+        // The button's name is its own text, "Jobs 2 running", so it always
+        // contains the label on screen, which speech input users say to press
+        // it. An aria-label could drift from that label.
+        <Button variant="ghost" size="sm" className="relative">
           <Activity aria-hidden="true" />
-          <span className="hidden sm:inline">Jobs</span>
-          {active.length > 0 ? (
-            <span className="tabular rounded-sm bg-accent-fill px-1 text-[11px] font-semibold text-accent-ink">
-              {active.length}
-            </span>
-          ) : null}
+          <span className="sr-only sm:not-sr-only">Jobs</span>{" "}
+          <span
+            className={
+              active.length > 0
+                ? "tabular rounded-sm bg-accent-fill px-1 text-[11px] font-semibold text-accent-ink"
+                : "sr-only"
+            }
+          >
+            {active.length}
+          </span>{" "}
+          <span className="sr-only">running</span>
         </Button>
       }
     >

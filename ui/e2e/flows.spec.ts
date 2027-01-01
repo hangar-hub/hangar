@@ -147,7 +147,7 @@ test("Discover a model and pull one quant into the arsenal", async ({ page }) =>
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/repo=/);
-  await page.getByRole("button", { name: /^Jobs, \d+ running$/ }).click();
+  await page.getByRole("button", { name: /^Jobs \d+ running$/ }).click();
   const drawer = page.getByRole("dialog", { name: "Jobs" });
   await expect(drawer.getByText("Pull: TinyLlama/TinyLlama-1.1B-Chat-GGUF")).toHaveCount(2);
   await expect(drawer.getByRole("progressbar").first()).toBeVisible();
