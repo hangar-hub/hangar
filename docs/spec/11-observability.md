@@ -21,7 +21,7 @@ All telemetry is OpenTelemetry. Hangar exports traces, metrics and logs over OTL
 
 ## Metrics
 
-HTTP server and client metrics come from semantic conventions (`http.server.request.duration`, `http.server.active_requests`, request and response body sizes). Go runtime metrics come from `contrib/instrumentation/runtime`. Hangar adds:
+HTTP server metrics come from semantic conventions (`http.server.request.duration`). Request and response body sizes are off by default and turned on with `OTEL_GO_X_HTTP_METRICS_OPTIN`. Go runtime metrics come from `contrib/instrumentation/runtime`. Hangar adds:
 
 | Instrument | Type | Unit | Attributes |
 |---|---|---|---|
