@@ -157,8 +157,8 @@ test-compat: ## Run the client compatibility suites against a real binary
 	$(UV) run --project compat pytest compat
 
 .PHONY: fixtures
-fixtures: ## Download the upstream test fixtures into compat/.fixtures
-	$(UV) run --project compat python compat/fixtures.py
+fixtures: ## Download the upstream test fixtures into compat/.fixtures (FIXTURES_FLAGS=--offline to only check them)
+	$(UV) run --project compat python compat/fixtures.py $(FIXTURES_FLAGS)
 
 .PHONY: fuzz
 fuzz: ## Run every fuzz target for FUZZTIME each (default 10m)
@@ -238,23 +238,25 @@ image-multiarch: ## Build the image for linux/amd64 and linux/arm64 (no push)
 	docker buildx build --platform $(PLATFORMS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) \
 	  --build-arg DATE=$(DATE) -t $(IMAGE) .
 
+# The schemas come from two repositories, pinned to a commit each, because a
+# cached copy is then always the right one. One location serves both: with two,
+# kubeconform asks the first for every kind and does not cache its 404s, so
+# each run would need the network. Add a custom resource's group to the list.
+K8S_SCHEMAS  := yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936
+CRD_SCHEMAS  := datreeio/CRDs-catalog/30883252474b5f2f5eba6a187d7bdc40da0678da
+SCHEMA_CACHE := tmp/kubeconform
 KUBECONFORM = $(GO) run github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0 \
-	-strict -summary -kubernetes-version 1.33.0 -schema-location default \
-	-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+	-strict -summary -kubernetes-version 1.33.0 -cache $(SCHEMA_CACHE) \
+	-schema-location 'https://raw.githubusercontent.com/{{if eq .Group "gateway.networking.k8s.io" "monitoring.coreos.com"}}$(CRD_SCHEMAS)/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}{{else}}$(K8S_SCHEMAS)/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}{{end}}.json'
 
 .PHONY: release-rehearsal
 release-rehearsal: image ## Rehearse the release's signing and SBOM steps with a throwaway key (needs cosign 3, syft, yq)
 	./scripts/release-rehearsal.sh binaries
 	./scripts/release-rehearsal.sh image $(IMAGE)
 
-.PHONY: lint-deploy
-lint-deploy: ## Lint the Helm chart, validate it with kubeconform, check the Compose files, the workflows' action refs and that jobs needing uv install it
-	@# Offline renders cannot keep generated secrets, so the chart refuses to
-	@# generate them; the CI values turn generation off here, and
-	@# scripts/kind-chart-test.sh covers it on a cluster.
-	helm lint deploy/helm/hangar -f deploy/helm/hangar/ci/default-values.yaml --set generateSecrets=false
-	helm lint deploy/helm/hangar -f deploy/helm/examples/scale-values.yaml
-	helm lint deploy/helm/hangar -f deploy/helm/examples/gitops-values.yaml
+.PHONY: kubeconform
+kubeconform: ## Validate the rendered Helm chart against the Kubernetes schemas (cached in tmp/kubeconform)
+	@mkdir -p $(SCHEMA_CACHE)
 	@for values in deploy/helm/hangar/ci/default-values.yaml deploy/helm/examples/scale-values.yaml deploy/helm/examples/gitops-values.yaml; do \
 	  helm template hangar deploy/helm/hangar -f $$values --set generateSecrets=false | $(KUBECONFORM); \
 	done
@@ -263,6 +265,15 @@ lint-deploy: ## Lint the Helm chart, validate it with kubeconform, check the Com
 	@# chart's own Secrets (secrets: in values) once more with a dummy value.
 	helm template hangar deploy/helm/hangar -f deploy/helm/examples/scale-values.yaml \
 	  --set existingSecret= --set generateSecrets=false --set secrets.HANGAR_DATABASE_DSN=postgres://lint@postgres/hangar --set secrets.HANGAR_SECURITY_INSTANCE_KEY=lint | $(KUBECONFORM)
+
+.PHONY: lint-deploy
+lint-deploy: kubeconform ## Lint the Helm chart, validate it with kubeconform, check the Compose files, the workflows' action refs and that jobs needing uv install it
+	@# Offline renders cannot keep generated secrets, so the chart refuses to
+	@# generate them; the CI values turn generation off here, and
+	@# scripts/kind-chart-test.sh covers it on a cluster.
+	helm lint deploy/helm/hangar -f deploy/helm/hangar/ci/default-values.yaml --set generateSecrets=false
+	helm lint deploy/helm/hangar -f deploy/helm/examples/scale-values.yaml
+	helm lint deploy/helm/hangar -f deploy/helm/examples/gitops-values.yaml
 	@# Render the chart and check every Pod spec (deploy/chart_test.go).
 	$(GO) test -count=1 -tags helm -run '^TestChart' ./deploy/
 	@for f in deploy/compose/*.yaml; do HANGAR_INSTANCE_KEY=x HANGAR_ADMIN_PASSWORD=x POSTGRES_PASSWORD=x MINIO_ROOT_PASSWORD=x \

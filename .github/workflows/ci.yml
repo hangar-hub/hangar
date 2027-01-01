@@ -149,6 +149,22 @@ jobs:
           install-only: true
           # The same exact version as release.yml.
           version: v2.19.0
+      - id: schemas
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tmp/kubeconform
+          key: kubeconform-${{ hashFiles('Makefile', 'deploy/helm/**') }}
+          restore-keys: kubeconform-
+      - name: Fetch the Kubernetes schemas the cache lacks
+        if: steps.schemas.outputs.cache-hit != 'true'
+        run: |
+          # kubeconform's own three attempts can all fail within a second. Each
+          # try here keeps the schemas it fetched.
+          for delay in 10 30 60; do
+            make kubeconform && exit 0
+            sleep "$delay"
+          done
+          make kubeconform
       - name: Lint and validate
         run: make lint-deploy
 
