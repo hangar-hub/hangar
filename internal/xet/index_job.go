@@ -57,7 +57,8 @@ const reportEvery = 5 * time.Second
 // xet/index/<oid> and records its file hash, so the object can be
 // downloaded through Xet. It computes the SHA-256 of the bytes it reads and
 // refuses an object that does not match its OID, so a damaged object does
-// not get a file hash. progress, which may be nil, gets the bytes read.
+// not get a file hash. It stops reading when ctx ends. progress, which may
+// be nil, gets the bytes read.
 func (s *Service) IndexObject(ctx context.Context, oid string, progress func(done int64)) (Hash, error) {
 	obj, err := s.lfs.Stat(ctx, oid)
 	if err != nil {
@@ -71,7 +72,9 @@ func (s *Service) IndexObject(ctx context.Context, oid string, progress func(don
 		return Hash{}, fmt.Errorf("xet: index %s: %w", oid, err)
 	}
 	sum := sha256.New()
-	idx, sizes, err := BuildIndex(io.TeeReader(rc, sum), obj.Size, progress)
+	// A file from the filesystem Blob store does not stop at the end of ctx,
+	// and a large object takes longer to read than a shutdown may last.
+	idx, sizes, err := BuildIndex(io.TeeReader(blob.ContextReader(ctx, rc), sum), obj.Size, progress)
 	_ = rc.Close()
 	if err != nil {
 		return Hash{}, fmt.Errorf("xet: index %s: %w", oid, err)

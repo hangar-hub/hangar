@@ -365,3 +365,37 @@ func TestIndexMissingAndPrune(t *testing.T) {
 	_, err = e.blobs.Stat(ctx, xet.IndexKey(e.oid))
 	require.ErrorIs(t, err, blob.ErrNotFound)
 }
+
+// TestIndexStopsWhenCancelled: a worker that shuts down cancels its running
+// Jobs and waits for them, so indexing must stop part way through an
+// object, not read the rest of it. The stopped object does not count as a
+// failure, which would delay it by an hour; the next run indexes it.
+func TestIndexStopsWhenCancelled(t *testing.T) {
+	const size = 16 << 20
+	e := newReadEnv(t, size)
+	now := time.Now().UTC()
+	_, err := e.db.NewInsert().Model(&db.LFSObject{OID: e.oid, Size: size, StorageKey: "lfs/" + e.oid, VerifiedAt: &now, LastReferencedAt: now}).
+		Exec(context.Background())
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var read int64
+	_, err = e.svc.IndexObject(ctx, e.oid, func(done int64) {
+		cancel()
+		read = done
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Positive(t, read, "indexing had started")
+	require.Less(t, read, int64(size/2), "indexing stops at the next read of the object")
+
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	res, err := e.svc.IndexMissing(ctx, func(xet.IndexResult, string) { cancel() })
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, xet.IndexResult{}, res)
+
+	res, err = e.svc.IndexMissing(context.Background(), nil)
+	require.NoError(t, err)
+	require.Equal(t, xet.IndexResult{Indexed: 1, Bytes: size}, res, "the next run indexes the object at once")
+}
