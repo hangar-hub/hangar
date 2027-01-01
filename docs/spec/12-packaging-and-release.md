@@ -107,7 +107,7 @@ Elastic License 2.0, matching Crockery. The README says what it means in plain w
 |---|---|---|
 | `ci.yml` | PRs and `main` | Go lint (`golangci-lint` with `gosec`, `govet`, `staticcheck`, `errcheck`), `go test -race` with SQLite and with Postgres (service container), Blob store conformance against the filesystem and MinIO, `govulncheck`, UI lint, typecheck and unit tests, OpenAPI drift check (generated code matches the spec), config reference drift check, build for both architectures (`ubuntu-24.04` and `ubuntu-24.04-arm` runners). |
 | `compat.yml` | PRs and nightly | Hub client matrix, git and git-lfs, Ollama, LM Studio install layout, end-to-end UI ([13](13-testing.md)). |
-| `fuzz.yml` | nightly | 10 minutes per fuzz target. |
+| `fuzz.yml` | nightly | 10 minutes per fuzz target, each in its own job, from the list `scripts/fuzz.sh --list` reads from the code. |
 | `codeql.yml` | PRs, weekly | CodeQL for Go and TypeScript. |
 | `release-please.yml` | `main` | Release PRs and changelog from Conventional Commits, as the `hangar-hub-release` GitHub App, so its pull requests run CI and its release tags start `release.yml`. |
 | `release.yml` | tags `v*` (from release-please or pushed by hand) | GoReleaser (an exact version, the same as `ci.yml`), multi-arch image build and push by digest, Trivy scan of that digest (fails on critical CVEs with fixes available), then cosign signing, SBOM and provenance and the image tags, then Helm chart package and push, docs publish and moving the `demo` branch to the tag for the demo. Nothing after the scan runs if it fails. |
