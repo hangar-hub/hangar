@@ -22,10 +22,10 @@ func TestRedactPath(t *testing.T) {
 		changed  bool
 	}{
 		{"/auth/invite/abc123", "/auth/invite/{code}", true},
-		{"/auth/reset/abc123/extra", "/auth/reset/{code}/extra", true},
+		{"/auth/reset/abc123/extra", "/auth/reset/{code}", true},
 		{"/auth/invite/", "/auth/invite/", false},
 		{"/auth/login", "/auth/login", false},
-		{"/alice/auth/invite/abc", "/alice/auth/invite/abc", false},
+		{"/alice/auth/invite/abc", "/alice/auth/invite/{code}", true},
 	} {
 		got, changed := httpx.RedactPath(c.in, prefixes)
 		require.Equal(t, c.want, got, c.in)
