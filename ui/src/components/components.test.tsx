@@ -53,6 +53,16 @@ describe("states", () => {
   });
 });
 
+/** A dialog that opens with focus in its input, not on its Close button. */
+function WithInitialFocus() {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <Dialog open title="Search" initialFocus={ref}>
+      <input ref={ref} aria-label="Search Hangar" />
+    </Dialog>
+  );
+}
+
 describe("Dialog", () => {
   it("focuses the first focusable element, or the one it is given", () => {
     const { unmount } = render(
@@ -63,14 +73,6 @@ describe("Dialog", () => {
     expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
     unmount();
     // The search palette opens with focus in its input, so typing searches.
-    function WithInitialFocus() {
-      const ref = useRef<HTMLInputElement>(null);
-      return (
-        <Dialog open title="Search" initialFocus={ref}>
-          <input ref={ref} aria-label="Search Hangar" />
-        </Dialog>
-      );
-    }
     render(<WithInitialFocus />);
     expect(screen.getByRole("textbox", { name: "Search Hangar" })).toHaveFocus();
   });
