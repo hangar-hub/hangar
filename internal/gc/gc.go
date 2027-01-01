@@ -4,10 +4,12 @@
 // uploads; storage usage by Namespace; and per-Namespace quotas with an
 // enforcement helper for pushes, Commits and uploads.
 //
-// GC never deletes an LFS object that a Repo references (a repo_lfs row,
-// including Partial mirror rows that are not present) or that an upload in
-// progress references (an uploads row), and never deletes anything newer
-// than its grace period.
+// GC never deletes an LFS object that a Repo holds (a repo_lfs row that is
+// present) or that an upload in progress references (an uploads row), and
+// never deletes anything newer than its grace period. A row that is not
+// present, such as a file a Partial mirror never pulled or one it evicted,
+// does not keep the object: the Repo does not hold it, and Pull-through or
+// a Pull stores it again when it is needed.
 //
 // # Referencing protocol
 //
@@ -188,13 +190,14 @@ func (c *Collector) Run(ctx context.Context, scope string, p jobs.Progress) (Rep
 }
 
 // unreferenced is the condition shared by the candidate query and the
-// conditional delete: no Repo and no upload refers to the object, and it
-// has not been referenced within the grace period.
+// conditional delete: no Repo holds the object, no upload refers to it, and
+// it has not been referenced within the grace period.
 const unreferenced = `?TableAlias.last_referenced_at < ?
-	AND NOT EXISTS (SELECT 1 FROM repo_lfs r WHERE r.oid = ?TableAlias.oid)
+	AND NOT EXISTS (SELECT 1 FROM repo_lfs r WHERE r.oid = ?TableAlias.oid AND r.present)
 	AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.oid = ?TableAlias.oid)`
 
-// collectLFSObjects deletes LFS objects that no Repo or upload references.
+// collectLFSObjects deletes LFS objects that no Repo holds and no upload
+// references.
 func (c *Collector) collectLFSObjects(ctx context.Context, r *Report) error {
 	cutoff := c.now().Add(-c.opts.GracePeriod)
 	after := ""

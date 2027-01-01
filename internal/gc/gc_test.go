@@ -155,6 +155,9 @@ func TestGCNeverDeletesReferencedLFSObjects(t *testing.T) {
 		f.reference(repo, committed, 11, true)
 		notPresent, notPresentKey := f.object("partial mirror gap", old)
 		f.reference(mirror, notPresent, 18, false)
+		shared, sharedKey := f.object("evicted here, held there", old)
+		f.reference(mirror, shared, 24, false)
+		f.reference(repo, shared, 24, true)
 		inDeleted, inDeletedKey := f.object("in a deleted repo", old)
 		f.reference(deleted, inDeleted, 17, true)
 		uploading, uploadingKey := f.object("being uploaded again", old)
@@ -175,15 +178,17 @@ func TestGCNeverDeletesReferencedLFSObjects(t *testing.T) {
 
 		r, err := f.collector().Run(ctx, gc.ScopeAll, nil)
 		require.NoError(t, err)
-		require.Equal(t, 1, r.LFSObjectsDeleted)
-		require.Equal(t, int64(len("unreferenced and old")), r.LFSBytesFreed)
+		require.Equal(t, 2, r.LFSObjectsDeleted)
+		require.Equal(t, int64(len("unreferenced and old")+len("partial mirror gap")), r.LFSBytesFreed)
 		require.Equal(t, 1, r.OrphanLFSBlobsDeleted)
 		require.Zero(t, r.Errors)
 
 		require.False(t, f.hasRow(garbage))
 		require.False(t, f.exists(garbageKey))
+		require.False(t, f.hasRow(notPresent), "a row that is not present does not keep the object")
+		require.False(t, f.exists(notPresentKey))
 		require.False(t, f.exists(orphanKey))
-		for oid, key := range map[string]string{committed: committedKey, notPresent: notPresentKey, inDeleted: inDeletedKey, uploading: uploadingKey, recent: recentKey} {
+		for oid, key := range map[string]string{committed: committedKey, shared: sharedKey, inDeleted: inDeletedKey, uploading: uploadingKey, recent: recentKey} {
 			require.True(t, f.hasRow(oid), "row of %s kept", key)
 			require.True(t, f.exists(key), "blob %s kept", key)
 		}

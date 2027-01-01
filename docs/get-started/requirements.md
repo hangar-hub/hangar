@@ -31,7 +31,7 @@ The Helm chart's defaults are a reasonable start for one `web` or `worker` proce
 | The git pack cache | `git.cache_dir` (`/var/cache/hangar/git`) | `git.cache_size`, 10 GiB by default, plus about a quarter more, because the cache goes over its limit while Repos are in use. It is disposable. |
 | Temporary files | `TMPDIR` (`/tmp` in the image) | On S3, one part per upload in progress: 16 MiB for objects up to 156 GiB, more for larger ones. The Helm chart gives `/tmp` 2 GiB. |
 
-Space is not freed at once when content goes away. A deleted Repo can be restored for `repos.restore_window` (7 days), and garbage collection deletes LFS objects that no Repo references once they are older than `gc.grace_period` (7 days). See [Storage backends](../operate/storage.md#garbage-collection-and-quotas).
+Space is not freed at once when content goes away. A deleted Repo can be restored for `repos.restore_window` (7 days), and garbage collection deletes LFS objects that no Repo holds once they are older than `gc.grace_period` (7 days). See [Storage backends](../operate/storage.md#garbage-collection-and-quotas).
 
 ### The pack cache in memory
 
