@@ -323,7 +323,7 @@ func TestPartialMirrorSizes(t *testing.T) {
 	held := bytes.Repeat([]byte("h"), 1000)
 	_, err = f.real.LFS.Ingest(f.ctx, sum256(held), int64(len(held)), bytes.NewReader(held))
 	require.NoError(t, err)
-	_, err = f.real.Commit(f.ctx, repo.CommitParams{Repo: id, Revision: "main", Summary: "Mirror", Actor: model.System(), AllowMirror: true,
+	c, err := f.real.Commit(f.ctx, repo.CommitParams{Repo: id, Revision: "main", Summary: "Mirror", Actor: model.System(), AllowMirror: true,
 		Operations: []repo.Operation{
 			{Kind: repo.OpAddLFS, Path: "m-Q4_K_M.gguf", OID: sum256(held), Size: int64(len(held))},
 			{Kind: repo.OpAddLFS, Path: "m-Q8_0.gguf", OID: sum256(bytes.Repeat([]byte("m"), 5000)), Size: 5000},
@@ -343,6 +343,17 @@ func TestPartialMirrorSizes(t *testing.T) {
 	f.expect(http.StatusOK, http.MethodGet, "alice", fmt.Sprintf("/repos?size_max=%d", got.SizeBytes), nil).json(t, &list)
 	require.Len(t, list.Items, 1)
 	require.Equal(t, got.PresentBytes, list.Items[0].PresentBytes)
+
+	// Only the quant whose files are present is listed as present.
+	f.index.SetSummary(*got.Uuid, c.SHA, &index.Summary{Quantisations: []index.Quantisation{
+		{Name: "Q4_K_M", Files: []string{"m-Q4_K_M.gguf"}},
+		{Name: "Q8_0", Files: []string{"m-Q8_0.gguf"}},
+	}})
+	_, err = f.index.Index(f.ctx, *got.Uuid, id, c.SHA)
+	require.NoError(t, err)
+	f.expect(http.StatusOK, http.MethodGet, "alice", "/repos/models/alice/mirror", nil).json(t, &got)
+	require.Equal(t, []string{"Q4_K_M", "Q8_0"}, *got.Summary.Quants)
+	require.Equal(t, []string{"Q4_K_M"}, *got.Summary.PresentQuants)
 }
 
 func TestListAndSearchEndpoints(t *testing.T) {

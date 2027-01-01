@@ -54,7 +54,7 @@ export function RepoCard({ repo, layout = "grid" }: { repo: Repo; layout?: "grid
         <div className="mt-2 flex flex-wrap gap-1">
           {s.parameters ? <Badge mono>{formatParams(s.parameters)}</Badge> : null}
           <FormatBadges formats={s.formats} />
-          <QuantChips quants={s.quants} max={cardQuants} />
+          <QuantChips quants={s.quants} max={cardQuants} present={new Set(s.present_quants)} />
           {repo.mirror ? (
             <MirrorBadge
               upstream={repo.mirror_status?.upstream}
