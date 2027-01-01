@@ -125,6 +125,28 @@ func TestSuspiciousDownloadsFollowTheBlockLevel(t *testing.T) {
 		"pull-through:"+r.UUID.String()+":"+oid, time.Hour)
 	require.NoError(t, err)
 
+	// A Xet download of the file: its read index and a read token.
+	xetHash, err := in.xet.IndexObject(ctx, oid, nil)
+	require.NoError(t, err)
+	resp, body = do(http.MethodGet, pub+"/api/models/alice/m/xet-read-token/main", "", true)
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	var xetTok struct {
+		AccessToken string `json:"accessToken"`
+		CASURL      string `json:"casUrl"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &xetTok), body)
+	reconstruct := func(t *testing.T) (*http.Response, string) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, xetTok.CASURL+"/v1/reconstructions/"+xetHash.String(), nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+xetTok.AccessToken)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp, string(raw)
+	}
+
 	on := true
 	_, err = in.auth.Settings.Update(ctx, auth.SettingsPatch{ScanBlockUnsafeDownloads: &on}, model.System())
 	require.NoError(t, err)
@@ -151,6 +173,18 @@ func TestSuspiciousDownloadsFollowTheBlockLevel(t *testing.T) {
 	type check struct{ served, refused func(t *testing.T) }
 	const reason = "imports code that Hangar's security scan does not know to be safe"
 	checks := map[string]check{
+		routeXetReconstruction: {
+			served: func(t *testing.T) {
+				resp, body := reconstruct(t)
+				require.Equal(t, http.StatusOK, resp.StatusCode, body)
+				require.Contains(t, body, "xorb-data")
+			},
+			refused: func(t *testing.T) {
+				resp, body := reconstruct(t)
+				require.Equal(t, http.StatusForbidden, resp.StatusCode, body)
+				require.Contains(t, body, reason)
+			},
+		},
 		routeResolve: {
 			served: func(t *testing.T) {
 				resp, body := do(http.MethodGet, pub+"/alice/m/resolve/main/model.pkl", "", false)

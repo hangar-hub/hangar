@@ -142,19 +142,27 @@ function MirrorStatus({ repo }: { repo: Repo }) {
           </span>
         ) : null}
       </div>
-      {active.map((j) => (
-        <div key={j.id} className="space-y-1">
-          <ProgressBar
-            done={j.progress.bytes_done}
-            total={j.progress.bytes_total}
-            label={`Pull progress for ${repo.id}`}
-          />
-          <p className="tabular font-mono text-xs text-muted">
-            Pulling {formatBytes(j.progress.bytes_done)} of {formatBytes(j.progress.bytes_total)},{" "}
-            {formatRate(j.progress.rate)}, {formatDuration(j.progress.eta_seconds)} left
+      {active.map((j) =>
+        // A Job that does not know its size yet, such as a queued Pull or a
+        // sync, shows its status message instead of bytes.
+        j.progress.bytes_total > 0 ? (
+          <div key={j.id} className="space-y-1">
+            <ProgressBar
+              done={j.progress.bytes_done}
+              total={j.progress.bytes_total}
+              label={`Pull progress for ${repo.id}`}
+            />
+            <p className="tabular font-mono text-xs text-muted">
+              Pulling {formatBytes(j.progress.bytes_done)} of {formatBytes(j.progress.bytes_total)},{" "}
+              {formatRate(j.progress.rate)}, {formatDuration(j.progress.eta_seconds)} left
+            </p>
+          </div>
+        ) : (
+          <p key={j.id} className="text-xs text-muted">
+            {j.progress.message ?? (j.status === "pending" ? "Queued" : "Starting")}
           </p>
-        </div>
-      ))}
+        ),
+      )}
     </div>
   );
 }

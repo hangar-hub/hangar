@@ -60,7 +60,7 @@ def render(m):
         out.append(f"| `{cell(ep)}` | {LABEL.get(v['status'], v['status'])} | {tests} | {cell(v.get('note', ''))} |")
     out += [
         "",
-        "Spaces, the Inference API, Hugging Face Jobs, Buckets and kernels, SSH git and Xet downloads are out of scope; "
+        "Spaces, the Inference API, Hugging Face Jobs, Buckets and kernels and SSH git are out of scope; "
         "see [What it is not](../index.md#what-it-is-not).",
         "",
     ]

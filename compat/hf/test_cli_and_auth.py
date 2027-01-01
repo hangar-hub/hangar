@@ -76,5 +76,7 @@ def test_xet_write_token(hub, api, repo_name):
     # huggingface_hub's refresh URL for create_pr ends in /None.
     r = requests.get(f"{hub.endpoint}/api/models/{repo}/xet-write-token/None?create_pr=1", headers={"authorization": f"Bearer {hub.token('bob')}"}, timeout=10)
     assert r.status_code == 200
+    # Without Xet downloads there is no read token (test_download_through_xet
+    # covers the server that offers them).
     r = requests.get(f"{hub.endpoint}/api/models/{repo}/xet-read-token/main", headers={"authorization": f"Bearer {hub.token('alice')}"}, timeout=10)
-    assert r.status_code == 404
+    assert r.status_code == (200 if hub.xet_download_min_size else 404)

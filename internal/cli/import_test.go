@@ -414,3 +414,34 @@ func TestImportPullsTheMatchedCommit(t *testing.T) {
 	require.True(t, e.inst.Present(id, old, "extra.safetensors"))
 	require.False(t, e.inst.HasObject(sha(v2)), "the newer upstream file is not fetched")
 }
+
+// TestImportHashesFilesOfTheSharedBlobStore checks that a Mirror gets the
+// files huggingface_hub 2.x keeps in a cache's shared blob store. Those are
+// named by their Xet hash, which has the form of a SHA-256: the import took
+// it for one, so the files matched nothing in the Mirror.
+func TestImportHashesFilesOfTheSharedBlobStore(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	id := mustID(t, model.RepoTypeModel, "acme/shared")
+	weights, commit := blobOf("xet", 100<<10), strings.Repeat("a", 40)
+	files := []clitest.File{{Path: "model.safetensors", Content: weights}, {Path: "config.json", Content: []byte("{}")}}
+	e.inst.AddUpstream(id, files...)
+	e.inst.AddUpstreamRevision(id, commit, files...)
+	cache := filepath.Join(e.home, "hf-cache")
+	cacheSnapshot(t, cache, id, commit, map[string][]byte{"model.safetensors": weights, "config.json": []byte("{}")})
+	repoBlob := filepath.Join(cache, repoFolderName(id), "blobs", sha(weights))
+	xetHash := strings.Repeat("d7", 32)
+	entry := filepath.Join(cache, "blobs", "d7", xetHash)
+	require.NoError(t, os.MkdirAll(filepath.Dir(entry), 0o755))
+	require.NoError(t, os.Rename(repoBlob, entry))
+	require.NoError(t, os.Symlink(filepath.Join("..", "..", "blobs", "d7", xetHash), repoBlob))
+	require.NoError(t, os.WriteFile(filepath.Join(cache, "blobs", sharedBlobsMarker), []byte("1"), 0o644))
+
+	r := e.ok("import", "--from-hf-cache", cache, "--json")
+	var res []importResult
+	require.NoError(t, json.Unmarshal([]byte(r.stdout), &res))
+	require.Len(t, res, 1)
+	require.Empty(t, res[0].NotMatched)
+	require.Equal(t, []string{"model.safetensors"}, res[0].Uploaded)
+	require.True(t, e.inst.Present(id, commit, "model.safetensors"))
+}

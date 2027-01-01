@@ -35,6 +35,8 @@ const (
 	KindDatasetConvert Kind = "dataset.convert"
 	KindDatasetStats   Kind = "dataset.stats"
 	KindXetGC          Kind = "xet.gc"
+	// KindXetIndex builds Xet read indexes of large LFS objects (internal/xet).
+	KindXetIndex       Kind = "xet.index"
 	KindWebhookDeliver Kind = "webhook.deliver"
 	KindZipExport      Kind = "zip.export"
 	KindRepoPurge      Kind = "repo.purge"
@@ -48,7 +50,7 @@ const (
 func AllKinds() []Kind {
 	return []Kind{KindPull, KindPullFile, KindMirrorSync, KindIndex, KindScan, KindGC, KindGitCompact,
 		KindLFSVerify, KindDatasetConvert, KindDatasetStats, KindXetGC, KindWebhookDeliver, KindZipExport,
-		KindRepoPurge, KindUploadExpire, KindAuthCleanup}
+		KindRepoPurge, KindUploadExpire, KindAuthCleanup, KindXetIndex}
 }
 
 // Status is a Job's state.
@@ -219,6 +221,10 @@ type Queue interface {
 	// due before then. A Job that is running, has finished or is already
 	// due later is left alone.
 	Postpone(ctx context.Context, id JobID, until time.Time) error
+	// SetProgress records the progress of a pending Job, for work that runs
+	// outside the Job, such as a Pull-through transfer that the Job backs
+	// up. A Job that is running or has finished is left alone.
+	SetProgress(ctx context.Context, id JobID, u ProgressUpdate) error
 	// SetSchedule creates or replaces a recurring Job.
 	SetSchedule(ctx context.Context, s Schedule) error
 	// DeleteSchedule removes a recurring Job.

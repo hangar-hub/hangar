@@ -248,7 +248,23 @@ func TestNewAndOptionsFromConfig(t *testing.T) {
 	require.Equal(t, time.Hour, o.TokenTTL)
 	require.Equal(t, 672*time.Hour, o.XorbRetention)
 	require.Equal(t, xet.Limits{MaxFileSize: xet.DefaultMaxFileSize}, o.Limits)
+	require.Equal(t, int64(config.GiB), o.DownloadMinSize)
 	require.Len(t, o.InstanceKey, 32)
+	cfg.Storage.Backend = config.BackendS3
+	cfg.Storage.S3.DownloadMode = config.DownloadRedir
+	o, err = xet.OptionsFromConfig(&cfg)
+	require.NoError(t, err)
+	require.Zero(t, o.DownloadMinSize)
+	cfg.Storage.S3.DownloadMode = config.DownloadProxy
+	o, err = xet.OptionsFromConfig(&cfg)
+	require.NoError(t, err)
+	require.Equal(t, int64(config.GiB), o.DownloadMinSize)
+	cfg.Storage.S3.DownloadMode = config.DownloadRedir
+	minSize := 2 * config.GiB
+	cfg.Xet.DownloadMinSize = &minSize
+	o, err = xet.OptionsFromConfig(&cfg)
+	require.NoError(t, err)
+	require.Equal(t, int64(2*config.GiB), o.DownloadMinSize)
 	cfg.Xet.CASURL = "https://cas.example.com"
 	o, err = xet.OptionsFromConfig(&cfg)
 	require.NoError(t, err)

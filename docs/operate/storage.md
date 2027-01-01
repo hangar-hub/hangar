@@ -53,6 +53,27 @@ storage:
 | Backblaze B2 | `endpoint: s3.<region>.backblazeb2.com`, `region: <region>` | Use an application key limited to the bucket. |
 | Garage | `endpoint` of a Garage node, `region: garage`, `use_path_style: true` | |
 
+### Xet downloads
+
+Xet downloads use the stored LFS objects to build read indexes, so Hangar does not keep a second copy of the file data. The default depends on the storage backend and download mode:
+
+| Backend and download mode | Default | Traffic |
+|---|---|---|
+| Filesystem | On, for files of at least 1 GiB | Bytes already stream through Hangar. |
+| S3 `proxy` | On, for files of at least 1 GiB | Bytes already stream through Hangar. |
+| S3 `redirect` | Off | Clients fetch directly from the bucket. |
+
+To opt in with S3 `redirect`, set a positive `xet.download_min_size`:
+
+```yaml
+xet:
+  download_min_size: 1GiB
+```
+
+Set `xet.download_min_size: 0` to turn Xet downloads off on any backend. When Xet downloads are on, hf_xet fetches xorb data through Hangar. In `redirect` mode, this moves file traffic through Hangar instead of sending it straight from the bucket. When they are off, Hangar does not offer Xet data and does not run the recurring `xet.index` Job over stored objects.
+
+While Xet downloads are off in `redirect` mode, Hangar omits `X-Linked-Size` on redirects for files over 50 GB so `huggingface_hub` skips its 50 GB plain HTTP limit and downloads directly from the bucket. With Xet downloads on and a read index, the file downloads through Xet without that limit.
+
 ### Slow or unreliable links
 
 Hangar often runs on home hardware and uploads to a cloud bucket over a home connection, where a connection can be reset or stall part of the way through a request. Hangar sends each multipart part and each single upload again when the connection fails, makes no progress for `stall_timeout`, or the store answers with a server error, `SlowDown` or `RequestTimeout`. It waits about 1 second before the first retry and doubles the wait each time, up to 30 seconds, for up to `retries` retries. Errors that describe the request itself, such as `AccessDenied` or a missing upload, are not retried.

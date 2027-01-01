@@ -2,14 +2,17 @@
 Revision, snapshot_download, offline reuse, trees, paths-info, ranges,
 safetensors metadata and HfFileSystem."""
 
+import hashlib
 import json
 import os
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
+import requests
 from huggingface_hub import CommitOperationAdd, HfApi, HfFileSystem, hf_hub_download, snapshot_download
 
 pytestmark = pytest.mark.usefixtures("no_xet")
@@ -156,6 +159,72 @@ def test_download_with_hf_xet_installed(api, model_repo, tmp_path):
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert bytes.fromhex(out.stdout) == st
+
+
+@pytest.mark.endpoint("GET /api/{type}s/{repo}/xet-read-token/{rev}", "GET /{repo}/resolve/{rev}/{path} (Xet)")
+def test_download_through_xet(hub, api, repo_name, tmp_path):
+    """A large LFS file downloads through hf_xet, from the stored object.
+
+    The xet.index Job runs every minute, so the test waits up to three
+    minutes for the file to get its Xet file hash.
+    """
+    if not hub.xet_download_min_size:
+        pytest.skip("the server offers no Xet downloads")
+    if os.environ.get("HANGAR_HF_WITHOUT_XET") == "1":
+        pytest.skip("hf_xet is absent")
+    repo = api.create_repo(repo_name).repo_id
+    data = os.urandom(hub.xet_download_min_size + 3 * 65536 + 7)
+    api.upload_file(path_or_fileobj=data, path_in_repo="weights.bin", repo_id=repo)
+    auth = {"authorization": f"Bearer {hub.token('alice')}"}
+
+    deadline = time.monotonic() + 180
+    while True:
+        head = requests.head(f"{hub.endpoint}/{repo}/resolve/main/weights.bin", headers=auth, timeout=30)
+        assert head.status_code == 200
+        if head.headers.get("X-Xet-Hash") or time.monotonic() > deadline:
+            break
+        time.sleep(2)
+    xet_hash = head.headers.get("X-Xet-Hash")
+    assert xet_hash, "the file got no Xet file hash"
+    assert f"/api/models/{repo}/xet-read-token/" in head.headers["Link"]
+    assert 'rel="xet-auth"' in head.headers["Link"]
+    tree = requests.get(f"{hub.endpoint}/api/models/{repo}/tree/main", headers=auth, timeout=30).json()
+    assert [e.get("xetHash") for e in tree if e["path"] == "weights.bin"] == [xet_hash]
+
+    r = requests.get(f"{hub.endpoint}/api/models/{repo}/xet-read-token/main", headers=auth, timeout=10)
+    assert r.status_code == 200
+    tok = r.json()
+    assert set(tok) == {"accessToken", "exp", "casUrl"}
+    assert r.headers["X-Xet-Access-Token"] == tok["accessToken"]
+    r = requests.get(
+        f"{tok['casUrl']}/v1/reconstructions/{xet_hash}",
+        headers={"authorization": f"Bearer {tok['accessToken']}"},
+        timeout=30,
+    )
+    assert r.status_code == 200
+    assert r.json()["terms"]
+    # A token for another Repo does not open this file.
+    other = api.create_repo(repo_name + "-other").repo_id
+    r = requests.get(f"{hub.endpoint}/api/models/{other}/xet-read-token/main", headers=auth, timeout=10)
+    r = requests.get(
+        f"{tok['casUrl']}/v1/reconstructions/{xet_hash}",
+        headers={"authorization": f"Bearer {r.json()['accessToken']}"},
+        timeout=30,
+    )
+    assert r.status_code == 404
+
+    env = {k: v for k, v in os.environ.items() if k != "HF_HUB_DISABLE_XET"}
+    env["HF_XET_CACHE"] = str(tmp_path / "xet")
+    code = (
+        "import huggingface_hub, sys\n"
+        "from huggingface_hub.utils._runtime import is_xet_available\n"
+        "assert is_xet_available(), 'hf_xet should be installed and enabled'\n"
+        f"p = huggingface_hub.hf_hub_download({repo!r}, 'weights.bin', cache_dir={str(tmp_path / 'hf')!r}, token={hub.token('alice')!r})\n"
+        "sys.stdout.write(p)\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert hashlib.sha256(Path(out.stdout).read_bytes()).digest() == hashlib.sha256(data).digest()
 
 
 @pytest.mark.endpoint("GET /{repo}/resolve/{rev}/{path} (resume)")

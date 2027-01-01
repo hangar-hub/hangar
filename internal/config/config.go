@@ -237,10 +237,11 @@ type HFAPIConfig struct {
 
 // XetConfig configures Xet ingestion.
 type XetConfig struct {
-	CASURL        string        `koanf:"cas_url" desc:"URL of the Xet CAS endpoints. Default: <public_url>/xet-cas."`
-	TokenTTL      time.Duration `koanf:"token_ttl" desc:"Lifetime of Xet write tokens."`
-	XorbRetention time.Duration `koanf:"xorb_retention" desc:"How long xorbs are kept after their last use, so clients can deduplicate against them. Keep it longer than hf_xet's 21-day shard cache."`
-	MaxFileSize   ByteSize      `koanf:"max_file_size" desc:"Largest file a Xet upload may describe. One shard may rebuild at most four times this, counting only files not uploaded before; larger uploads get 413."`
+	CASURL          string        `koanf:"cas_url" desc:"URL of the Xet CAS endpoints. Default: <public_url>/xet-cas."`
+	TokenTTL        time.Duration `koanf:"token_ttl" desc:"Lifetime of Xet write tokens."`
+	XorbRetention   time.Duration `koanf:"xorb_retention" desc:"How long xorbs are kept after their last use, so clients can deduplicate against them. Keep it longer than hf_xet's 21-day shard cache."`
+	MaxFileSize     ByteSize      `koanf:"max_file_size" desc:"Largest file a Xet upload may describe. One shard may rebuild at most four times this, counting only files not uploaded before; larger uploads get 413."`
+	DownloadMinSize *ByteSize     `koanf:"download_min_size" default:"1GiB (filesystem backend and S3 proxy mode), 0 (S3 redirect mode)" desc:"LFS files of at least this size download through Xet: Hangar indexes them and names their Xet file hash. The default is 1GiB for the filesystem backend and S3 proxy mode, and 0 for S3 redirect mode. Set a positive value to opt in with S3 redirect mode. huggingface_hub downloads files over 50 GB only through Xet. 0 turns Xet downloads and read indexing off."`
 }
 
 // JobsConfig configures Job workers.
@@ -281,6 +282,28 @@ type TelemetryConfig struct {
 	PrometheusListen string `koanf:"prometheus_listen" desc:"Address of the Prometheus /metrics endpoint when metrics is prometheus."`
 	LogFormat        string `koanf:"log_format" desc:"Stdout log format: json or text."`
 	LogLevel         string `koanf:"log_level" desc:"Minimum log level: debug, info, warn or error."`
+}
+
+const defaultXetDownloadMinSize = 1 * GiB
+
+// defaultXetDownloadMinSizeFor returns the threshold used when the operator
+// does not set xet.download_min_size. S3 redirect is opt-in so an upgrade
+// does not move bucket traffic through Hangar.
+func defaultXetDownloadMinSizeFor(storage StorageConfig) ByteSize {
+	if storage.Backend == BackendS3 && storage.S3.DownloadMode == DownloadRedir {
+		return 0
+	}
+	return defaultXetDownloadMinSize
+}
+
+// XetDownloadMinSize returns the effective threshold for Xet downloads: the
+// configured xet.download_min_size if set, or the storage backend's default
+// (0 for S3 redirect mode, 1 GiB otherwise).
+func (c *Config) XetDownloadMinSize() ByteSize {
+	if c.Xet.DownloadMinSize != nil {
+		return *c.Xet.DownloadMinSize
+	}
+	return defaultXetDownloadMinSizeFor(c.Storage)
 }
 
 // Default returns the configuration with every default applied. It matches

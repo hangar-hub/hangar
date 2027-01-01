@@ -224,6 +224,31 @@ func TestQueuePostpone(t *testing.T) {
 	})
 }
 
+func TestQueueSetProgress(t *testing.T) {
+	dbtest.ForEachDriver(t, func(t *testing.T, d *db.DB) {
+		ctx := context.Background()
+		clk := newClock()
+		q := jobs.NewQueue(d, nil, jobs.QueueOptions{Now: clk.Now})
+		pending, err := q.Enqueue(ctx, jobs.NewJob{Kind: jobs.KindPullFile, DedupeKey: "pending", RunAfter: clk.Now().Add(time.Minute)})
+		require.NoError(t, err)
+		cancelled, err := q.Enqueue(ctx, jobs.NewJob{Kind: jobs.KindPullFile, DedupeKey: "cancelled"})
+		require.NoError(t, err)
+		require.NoError(t, q.Cancel(ctx, cancelled))
+
+		u := jobs.ProgressUpdate{BytesDone: 10, BytesTotal: 40, FilesTotal: 1, Rate: 5}
+		for _, id := range []jobs.JobID{pending, cancelled, uuid.New()} {
+			require.NoError(t, q.SetProgress(ctx, id, u))
+		}
+		j, err := q.Get(ctx, pending)
+		require.NoError(t, err)
+		require.Equal(t, u, j.Progress, "a pending Job records the progress")
+		require.Equal(t, jobs.StatusPending, j.Status)
+		j, err = q.Get(ctx, cancelled)
+		require.NoError(t, err)
+		require.Equal(t, jobs.ProgressUpdate{}, j.Progress, "a finished Job is left alone")
+	})
+}
+
 func TestQueueSchedules(t *testing.T) {
 	dbtest.ForEachDriver(t, func(t *testing.T, d *db.DB) {
 		ctx := context.Background()

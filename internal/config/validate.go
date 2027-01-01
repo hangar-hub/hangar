@@ -304,6 +304,9 @@ func (c *Config) validate(requireInstanceKey bool) error {
 		e.addf("xet.xorb_retention cannot be negative")
 	}
 	positiveSize(&e, "xet.max_file_size", c.Xet.MaxFileSize)
+	if c.Xet.DownloadMinSize != nil && *c.Xet.DownloadMinSize < 0 {
+		e.addf("xet.download_min_size cannot be negative")
+	}
 
 	// jobs and gc
 	if c.Jobs.Workers < 1 {
