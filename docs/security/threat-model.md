@@ -356,7 +356,7 @@ Not covered by the policy:
 |---|---|---|
 | Known vulnerabilities in Go code | `govulncheck` in `ci.yml` | At the October 2026 review, `govulncheck` found no vulnerabilities in called code or imported packages, and `pnpm audit --prod` and `pip-audit` (test and docs dependencies only) found none. CI runs `govulncheck` on every pull request and every push to `main`. |
 | Static analysis | `golangci-lint` with `gosec` in `ci.yml`; CodeQL for Go and TypeScript in `codeql.yml` | CodeQL runs on pull requests, on `main` and weekly. |
-| Fuzzing | `fuzz.yml`, nightly, every `Fuzz*` target through `scripts/fuzz.sh` | 34 targets, including the parsers of untrusted input listed in [The worker](#9-the-worker). |
+| Fuzzing | `fuzz.yml`, nightly, every `Fuzz*` target through `scripts/fuzz.sh`, one job each | 34 targets, including the parsers of untrusted input listed in [The worker](#9-the-worker). |
 | Dependency updates | `.github/dependabot.yml` | Go modules, npm, GitHub Actions, Docker, Compose and uv, weekly. |
 | Signed images | `release.yml` | cosign keyless signing through GitHub OIDC, with an SPDX SBOM attestation (syft) and SLSA build provenance. The Helm chart is signed too. |
 | Signed archives and SBOMs | `.goreleaser.yaml` | `checksums.txt` signed into a Sigstore bundle, and an SPDX SBOM per archive. `TestGoReleaserSignsWithACosign3Bundle` (`deploy/release_test.go`). |

@@ -1,6 +1,10 @@
 package deploy
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -560,5 +564,49 @@ func TestIndexNow(t *testing.T) {
 	}
 	if len(keys) != 1 {
 		t.Errorf("docs-root has %d IndexNow key files, want 1", len(keys))
+	}
+}
+
+// TestFuzzTargetList checks that scripts/fuzz.sh --list, which fuzz.yml
+// builds its matrix from, names every fuzz target in the repository exactly
+// once, so none goes unfuzzed and none is fuzzed twice.
+func TestFuzzTargetList(t *testing.T) {
+	var want []string
+	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == "testdata" || d.Name() == ".git") {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		for _, decl := range f.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Fuzz") {
+				want = append(want, "./"+filepath.ToSlash(strings.TrimPrefix(filepath.Dir(path), ".."+string(filepath.Separator)))+" "+fn.Name.Name)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want) == 0 {
+		t.Fatal("found no fuzz targets in the repository")
+	}
+	out, err := exec.Command("../scripts/fuzz.sh", "--list").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Split(strings.TrimSpace(string(out)), "\n")
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("scripts/fuzz.sh --list = %q, want %q", got, want)
 	}
 }

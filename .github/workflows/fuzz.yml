@@ -13,27 +13,54 @@ permissions:
   contents: read
 
 jobs:
-  fuzz:
+  targets:
+    name: List the fuzz targets
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    outputs:
+      targets: ${{ steps.list.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The matrix comes from the code, so a new target needs no change here.
+      - id: list
+        run: |
+          targets="$(./scripts/fuzz.sh --list | jq -Rnc '[inputs | split(" ") | {package: .[0], target: .[1]}]')"
+          echo "targets=$targets" | tee -a "$GITHUB_OUTPUT"
+
+  fuzz:
+    name: ${{ matrix.target }} (${{ matrix.package }})
+    needs: targets
+    runs-on: ubuntu-24.04
+    # A nightly job fuzzes for 10 minutes after building for one or two. A
+    # manual run may ask for longer.
+    timeout-minutes: ${{ github.event_name == 'schedule' && 20 || 300 }}
+    strategy:
+      # One target's failure must not hide the others' results.
+      fail-fast: false
+      # Leaves most of the 20 jobs a free plan runs at once to pull requests.
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(needs.targets.outputs.targets) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Run every fuzz target
+      - name: Fuzz
         # The input reaches the script through the environment, never the
         # script text, and must be a Go duration or an iteration count.
         env:
           FUZZTIME: ${{ inputs.fuzztime || '10m' }}
+          PACKAGE: ${{ matrix.package }}
+          TARGET: ${{ matrix.target }}
         run: |
           if [[ ! "$FUZZTIME" =~ ^([0-9]+(ms|s|m|h))+$ && ! "$FUZZTIME" =~ ^[0-9]+x$ ]]; then
             echo "::error::fuzztime must be a duration such as 10m or 1h30m, or a count such as 1000x"
             exit 1
           fi
-          ./scripts/fuzz.sh "$FUZZTIME"
+          ./scripts/fuzz.sh "$FUZZTIME" "$PACKAGE" "$TARGET"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-corpus
-          path: "**/testdata/fuzz/**"
+          # Two packages can have a target of the same name.
+          name: fuzz-corpus-${{ matrix.target }}-${{ strategy.job-index }}
+          path: ${{ matrix.package }}/testdata/fuzz/**
