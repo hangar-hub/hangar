@@ -146,8 +146,8 @@ func newHandler(ctx context.Context, in *instance, health *httpx.Health, workerO
 	h = httpx.TrustedProxies(trusted)(h)
 	// Outside TrustedProxies, so it sees the peer before any rewrite.
 	h = httpx.WarnUntrustedForwarding(trusted, in.log)(h)
-	// otelhttp records the raw path as url.path, so it sees invite, reset
-	// and email confirmation paths with the code replaced.
+	// otelhttp records parts of the URL, so it sees no query string, and
+	// invite, reset and email confirmation paths with the code replaced.
 	h = httpx.HideSecretPaths(func(next http.Handler) http.Handler {
 		return otelhttp.NewHandler(next, "http", otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return r.Method }))
 	}, auth.InvitePath, auth.ResetPath, auth.EmailPath)(h)

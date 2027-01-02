@@ -23,6 +23,7 @@ import (
 	"github.com/hangar-hub/hangar/internal/httpx"
 	"github.com/hangar-hub/hangar/internal/model"
 	"github.com/hangar-hub/hangar/internal/telemetry"
+	"github.com/hangar-hub/hangar/internal/upstream"
 )
 
 // otlpCollector is a stand-in OTLP/HTTP collector that keeps the raw
@@ -262,6 +263,25 @@ func TestSecretsStayOutOfLogsAndTelemetry(t *testing.T) {
 		func(r *http.Request) { r.Header.Set("Content-Type", "application/x-www-form-urlencoded") })
 	send(plain, http.MethodGet, "/api/models/alice/m?token="+secrets["query secret"], "", bearer)
 	send(plain, http.MethodGet, "/api/models/alice/m/tree/main?access_token="+secrets["query secret"], "", bearer)
+	// Query parameters that carry a secret on Hangar's own routes: the code
+	// and state of an OIDC callback, and the signatures of zip export,
+	// pull-through, Ollama blob, Dataset Viewer asset and xorb links.
+	for name, target := range map[string]string{
+		"oidc code":               "/auth/oidc/keycloak/callback?state=x&code=",
+		"oidc state":              "/auth/oidc/keycloak/callback?code=x&state=",
+		"export signature":        "/api/hangar/v1/exports/x.zip?exp=1&scope=x&sig=",
+		"pull-through signature":  upstream.PullThroughPath + "x/" + oid + "?exp=1&scope=x&sig=",
+		"ollama signature":        "/v2/alice/m/blobs/sha256:" + oid + "?exp=1&scope=x&sig=",
+		"viewer asset signature":  httpx.ViewerPrefix + "/assets/x?exp=1&scope=x&sig=",
+		"xorb signature":          "/xet-cas/v1/xorb-data/" + oid + "/0?e=1&s=",
+		"upper-case query secret": "/api/models/alice/m?TOKEN=",
+		"encoded query secret":    "/api/models/alice/m?%74oken=",
+		"UI query secret":         "/alice/m?token=",
+		"health query secret":     "/healthz?token=",
+	} {
+		secrets[name] = "secret-" + strings.ReplaceAll(strings.ToLower(name), " ", "-") + "-7d21"
+		send(plain, http.MethodGet, target+secrets[name], "", nil)
+	}
 	// A cross-origin change with browser credentials, refused.
 	status, _ = send(browser, http.MethodDelete, "/api/hangar/v1/repos/models/alice/m", "", func(r *http.Request) {
 		withCSRF(r)

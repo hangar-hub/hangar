@@ -119,33 +119,35 @@ type originalURL struct {
 }
 
 // HideSecretPaths wraps a tracing middleware, such as otelhttp's, so it
-// never sees the secret segment of paths that carry one: invite, password
-// reset and email confirmation codes. otelhttp records the raw path as the
-// url.path attribute of every server span, and anyone who can read the
-// tracing backend could use an unused code. The tracing middleware gets a
-// copy of the request whose path names the code as RedactedSegment; the
-// handler inside it gets the request with the real path back.
+// never sees the parts of a URL that can carry a secret. The query string
+// can hold a signature, a token or a sign-in code, and some paths hold an
+// invite, password reset or email confirmation code. What the middleware
+// records from a URL changes between its versions, so it gets a copy of the
+// request with no query string, and with the code in those paths replaced
+// by RedactedSegment. The handler inside it gets the real URL back.
 func HideSecretPaths(trace func(http.Handler) http.Handler, prefixes ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		restore := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if orig, ok := r.Context().Value(originalURLKey{}).(originalURL); ok {
-				r = r.WithContext(r.Context())
-				r.URL, r.RequestURI = orig.url, orig.requestURI
+			orig, ok := r.Context().Value(originalURLKey{}).(originalURL)
+			if !ok {
+				next.ServeHTTP(w, r)
+				return
 			}
-			next.ServeHTTP(w, r)
+			inner := r.WithContext(r.Context())
+			inner.URL, inner.RequestURI = orig.url, orig.requestURI
+			// The router sets Pattern, which otelhttp reads afterwards for
+			// http.route.
+			defer func() { r.Pattern = inner.Pattern }()
+			next.ServeHTTP(w, inner)
 		})
 		traced := trace(restore)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			redacted, ok := RedactPath(r.URL.Path, prefixes)
-			if !ok {
-				traced.ServeHTTP(w, r)
-				return
-			}
+			path, _ := RedactPath(r.URL.Path, prefixes)
 			hidden := r.WithContext(context.WithValue(r.Context(), originalURLKey{}, originalURL{url: r.URL, requestURI: r.RequestURI}))
-			u := *r.URL
-			u.Path, u.RawPath = redacted, ""
-			hidden.URL = &u
-			hidden.RequestURI = u.RequestURI()
+			// Copy only the parts that are safe to record: the query string,
+			// the fragment and any user information stay behind.
+			hidden.URL = &url.URL{Scheme: r.URL.Scheme, Host: r.URL.Host, Path: path}
+			hidden.RequestURI = hidden.URL.RequestURI()
 			traced.ServeHTTP(w, hidden)
 		})
 	}
