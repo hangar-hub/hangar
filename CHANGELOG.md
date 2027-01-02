@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.5.0](https://github.com/hangar-hub/hangar/compare/v1.4.4...v1.5.0) (2027-01-02)
+
+
+### Features
+
+* **ui:** highlight the quants in the arsenal and expand the +N chip ([#113](https://github.com/hangar-hub/hangar/issues/113)) ([6f92622](https://github.com/hangar-hub/hangar/commit/6f926222156d69924de26945ef0f71f5098b82af))
+* **xet:** serve downloads of large LFS files through Xet ([#117](https://github.com/hangar-hub/hangar/issues/117)) ([5c1e383](https://github.com/hangar-hub/hangar/commit/5c1e3833266a05eccfdc042d8312fe1a4f9e9cf6))
+
+
+### Bug fixes
+
+* **xet:** stop indexing a large object when the server shuts down ([#146](https://github.com/hangar-hub/hangar/issues/146)) ([432bb65](https://github.com/hangar-hub/hangar/commit/432bb65850954c18dda348068c18a5f3afe68f7e))
+
+
+### Dependencies
+
+* bump 22 UI packages and js-yaml, and fix the Jobs button's accessible name ([#147](https://github.com/hangar-hub/hangar/issues/147)) ([8fb61bc](https://github.com/hangar-hub/hangar/commit/8fb61bc452fcf9b76662cb3275a6c8465fdc9512))
+* bump mkdocs-material from 9.8.1 to 9.8.3 in /docs ([#145](https://github.com/hangar-hub/hangar/issues/145)) ([453150a](https://github.com/hangar-hub/hangar/commit/453150aa5d4246e963408992c6b97277e170d83f))
+* bump the go-minor-and-patch group with 30 updates ([#151](https://github.com/hangar-hub/hangar/issues/151)) ([c572498](https://github.com/hangar-hub/hangar/commit/c572498185b6786c1e1993cf5d7726082a22ab51))
+* bump the ui-minor-and-patch group across 1 directory with 8 updates ([#149](https://github.com/hangar-hub/hangar/issues/149)) ([6c0685d](https://github.com/hangar-hub/hangar/commit/6c0685d56f7873b4762d8749a00c8b83ab91ea0e))
+
 ## [1.4.4](https://github.com/hangar-hub/hangar/compare/v1.4.3...v1.4.4) (2027-01-02)
 
 
