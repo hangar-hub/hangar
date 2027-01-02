@@ -24,6 +24,6 @@
 /reference/*     /latest/reference/:splat     301
 /security/*      /latest/security/:splat      301
 
-# Added by scripts/docs-root-files.sh: /1.4/ is the version that /latest/ names.
-/1.4      /latest/          301
-/1.4/*    /latest/:splat    301
+# Added by scripts/docs-root-files.sh: /1.5/ is the version that /latest/ names.
+/1.5      /latest/          301
+/1.5/*    /latest/:splat    301
