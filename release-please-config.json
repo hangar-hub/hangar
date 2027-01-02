@@ -3,6 +3,7 @@
   "release-type": "simple",
   "include-component-in-tag": false,
   "changelog-path": "CHANGELOG.md",
+  "last-release-sha": "cd241a48bd6ba0db3f68552c8da8c905cbdd806c",
   "packages": {
     ".": {
       "package-name": "hangar",
