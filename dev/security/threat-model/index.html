@@ -4513,8 +4513,8 @@
 <tr>
 <td>I</td>
 <td>Secrets appear in logs, spans or metrics.</td>
-<td>Access logs and spans record route templates, never raw paths or queries; outbound URLs are redacted. Server spans carry the raw path as <code>url.path</code>, so invite, reset and email confirmation paths reach the tracing middleware with the code replaced by <code>{code}</code> (<code>httpx.HideSecretPaths</code>).</td>
-<td><code>TestSecretsStayOutOfLogsAndTelemetry</code> (<code>cmd/hangar/secrets_telemetry_test.go</code>) runs a full server at debug level with OTLP export and checks that 19 kinds of secret never appear, including the three path codes; <code>TestHideSecretPathsKeepsCodesOffSpans</code> (<code>internal/httpx/secretpaths_test.go</code>).</td>
+<td>Access logs and spans record route templates, never raw paths or queries; outbound URLs are redacted. The tracing middleware gets only the scheme, host and path of a request URL, never the query string, and invite, reset and email confirmation paths reach it with the code replaced by <code>{code}</code> (<code>httpx.HideSecretPaths</code>).</td>
+<td><code>TestSecretsStayOutOfLogsAndTelemetry</code> (<code>cmd/hangar/secrets_telemetry_test.go</code>) runs a full server at debug level with OTLP export and checks that 30 secrets never appear, including the three path codes and the query parameters of Hangar's own links; <code>TestHideSecretPathsKeepsCodesOffSpans</code> (<code>internal/httpx/secretpaths_test.go</code>) and <code>TestHideSecretPathsKeepsQueryFromTracing</code> (<code>internal/httpx/hiddenurl_test.go</code>).</td>
 </tr>
 <tr>
 <td>T</td>
