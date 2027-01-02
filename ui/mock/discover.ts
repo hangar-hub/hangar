@@ -1,5 +1,5 @@
 import type { components } from "../src/api/schema";
-import { iso, type MockState } from "./data.ts";
+import { extraLlamaQuants, iso, type MockState } from "./data.ts";
 import { findRepo, quantGroups } from "./repo-model.ts";
 
 type S = components["schemas"];
@@ -35,6 +35,11 @@ const models: Upstream[] = [
       { path: "tinyllama-1.1b-chat.Q2_K.gguf", size: 460 * MiB, lfs: true },
       { path: "tinyllama-1.1b-chat.Q4_K_M.gguf", size: 669 * MiB, lfs: true },
       { path: "tinyllama-1.1b-chat.Q8_0.gguf", size: 1_170 * MiB, lfs: true },
+      ...extraLlamaQuants.map(([q, , mib]) => ({
+        path: `tinyllama-1.1b-chat.${q}.gguf`,
+        size: mib * MiB,
+        lfs: true,
+      })),
     ],
   },
   {

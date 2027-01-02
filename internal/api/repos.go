@@ -343,6 +343,7 @@ func (d *RepoDeps) addSummary(ctx context.Context, r *repo.Repo, sha model.Commi
 	}
 	if len(quants) > 0 {
 		s.Quants = &quants
+		s.PresentQuants = d.presentQuants(ctx, r, sha, sum.Quantisations)
 	}
 	if d.Scanner != nil {
 		if pg.scans != nil {
@@ -360,6 +361,40 @@ func (d *RepoDeps) addSummary(ctx context.Context, r *repo.Repo, sha model.Commi
 		}
 	}
 	out.Summary = &s
+}
+
+// presentQuants names the quants whose files are all present. Only a
+// Partial mirror lacks files, so only it needs to look them up.
+func (d *RepoDeps) presentQuants(ctx context.Context, r *repo.Repo, sha model.CommitSHA, quants []index.Quantisation) *[]string {
+	partial := r.Mirror && r.PresentBytes < r.SizeBytes
+	present := map[string]bool{}
+	if partial {
+		var paths []string
+		for _, q := range quants {
+			paths = append(paths, q.Files...)
+		}
+		entries, err := d.Repos.Entries(ctx, r.ID, sha, paths, false)
+		if err != nil {
+			return nil
+		}
+		for _, e := range entries {
+			present[e.Path] = e.Present
+		}
+	}
+	names := []string{}
+	for _, q := range quants {
+		held := true
+		if partial {
+			held = len(q.Files) > 0
+			for _, f := range q.Files {
+				held = held && present[f]
+			}
+		}
+		if held {
+			names = append(names, q.Name)
+		}
+	}
+	return &names
 }
 
 func limitOf(l *gen.Limit) (int, error) {
