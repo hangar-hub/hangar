@@ -192,19 +192,23 @@ func (u *uploader) upload(ctx context.Context, files []localFile) ([]gen.CommitO
 		if u.revision != "" {
 			req.Revision = &u.revision
 		}
-		byPath := map[string]localFile{}
+		// The Instance returns plan items in request order, so pair them by
+		// index; a Mirror import can plan two versions of the same path from
+		// different cached snapshots in one batch.
 		for i, f := range batch {
 			req.Files[i] = gen.UploadFile{Path: f.Path, Size: f.Size, Sha256: f.SHA256}
-			byPath[f.Path] = f
 		}
 		plan, err := u.c.planUploads(ctx, u.id, req)
 		if err != nil {
 			return nil, err
 		}
-		for _, item := range plan.Files {
-			f, ok := byPath[item.Path]
-			if !ok {
-				return nil, fmt.Errorf("the upload plan names %q, which was not asked for", item.Path)
+		if len(plan.Files) != len(batch) {
+			return nil, fmt.Errorf("the upload plan has %d files for %d", len(plan.Files), len(batch))
+		}
+		for i, item := range plan.Files {
+			f := batch[i]
+			if item.Path != f.Path {
+				return nil, fmt.Errorf("the upload plan names %q where %q was asked for", item.Path, f.Path)
 			}
 			switch item.Action {
 			case gen.Inline:
@@ -233,7 +237,7 @@ func (u *uploader) upload(ctx context.Context, files []localFile) ([]gen.CommitO
 					if ctx.Err() != nil {
 						return nil, fmt.Errorf("%s: %w", f.Path, err)
 					}
-					failed.files = append(failed.files, fileFailure{path: f.Path, err: err})
+					failed.files = append(failed.files, fileFailure{path: f.Path, sha256: f.SHA256, err: err})
 					continue
 				}
 				ops = append(ops, gen.CommitOperation{Op: gen.AddLfs, Path: f.Path, Sha256: ptr(f.SHA256), Size: ptr(f.Size)})
@@ -255,8 +259,9 @@ type uploadFailures struct {
 }
 
 type fileFailure struct {
-	path string
-	err  error
+	path   string
+	sha256 string
+	err    error
 }
 
 func (e *uploadFailures) Error() string {
@@ -280,11 +285,11 @@ func (e *uploadFailures) Unwrap() []error {
 	return out
 }
 
-// paths returns the paths of the files that failed.
-func (e *uploadFailures) paths() []string {
-	out := make([]string, len(e.files))
-	for i, f := range e.files {
-		out[i] = f.path
+// failedSHA256 returns the SHA-256 digests of the objects that failed.
+func (e *uploadFailures) failedSHA256() map[string]bool {
+	out := make(map[string]bool, len(e.files))
+	for _, f := range e.files {
+		out[f.sha256] = true
 	}
 	return out
 }

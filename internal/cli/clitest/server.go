@@ -921,17 +921,24 @@ func (s *server) newJob(user string, payload map[string]any, total int64, finish
 }
 
 // pullFn returns the work a Pull does when its Job finishes: commit the
-// upstream history at each Revision into the Mirror and, as Hangar does,
-// store the selected LFS objects of the Revision pulled only. A Commit SHA
-// names a Revision added with AddUpstreamRevision under that SHA, or else
-// the Commit of main. Like Hangar, a Pull of paths that do not exist at its
-// Revision fails. Lock held when called.
+// upstream history at main, the Revision pulled, and every other Commit
+// registered by full SHA (standing in for the full git history a real Mirror
+// holds), and, as Hangar does, store the selected LFS objects of the
+// Revision pulled only. A Commit SHA names a Revision added with
+// AddUpstreamRevision under that SHA, or else the Commit of main. Like
+// Hangar, a Pull of paths that do not exist at its Revision fails. Lock held
+// when called.
 func (s *server) pullFn(u *UpstreamRepo, rev string, sel *gen.Selection) (func() error, int64) {
 	target := "main"
 	revs := []string{"main"}
 	if _, known := u.Revisions[rev]; rev != "" && rev != "main" && (known || !model.IsFullSHA(rev)) {
 		target = rev
 		revs = append(revs, rev)
+	}
+	for rv := range u.Revisions {
+		if model.IsFullSHA(rv) && rv != target {
+			revs = append(revs, rv)
+		}
 	}
 	parquet := sel != nil && deref(sel.ParquetOnly)
 	if parquet {
@@ -1059,6 +1066,11 @@ func (s *server) PullMoreIntoMirror(w http.ResponseWriter, r *http.Request, t ge
 		return
 	}
 	u := s.i.upstream[repoKey(id)]
+	var paths []string
+	if sel.Paths != nil {
+		paths = append([]string{}, (*sel.Paths)...)
+	}
+	s.i.mirrorPulls = append(s.i.mirrorPulls, MirrorPull{Repo: id, Revision: deref(params.Revision), Paths: paths})
 	fn, total := s.pullFn(u, deref(params.Revision), &sel)
 	writeJSON(w, http.StatusAccepted, s.newJob("alice", map[string]any{"repo": id.String()}, total, fn))
 }

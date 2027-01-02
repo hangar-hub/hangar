@@ -158,6 +158,7 @@ type Instance struct {
 	droppedCompletes map[string]int
 	// slowCompletes holds completions to answer late, by SHA-256.
 	slowCompletes   map[string]slowCompletion
+	mirrorPulls     []MirrorPull
 	failedDownloads map[string]downloadFailure
 	downloads       map[string]int
 	// stalePlans counts upload plans to hand expired part URLs.
@@ -626,6 +627,25 @@ func (i *Instance) FailComplete(sha string, times int, retryAfter string) {
 // PartFailureWait is how long FailPartLast holds a failure for the other
 // parts at most.
 const PartFailureWait = 10 * time.Second
+
+// MirrorPull records one POST .../mirror/pull request.
+type MirrorPull struct {
+	Repo     model.RepoID
+	Revision string
+	Paths    []string
+}
+
+// MirrorPulls returns the mirror pull requests made against the Instance, in
+// request order.
+func (i *Instance) MirrorPulls() []MirrorPull {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	out := make([]MirrorPull, len(i.mirrorPulls))
+	for idx, p := range i.mirrorPulls {
+		out[idx] = MirrorPull{Repo: p.Repo, Revision: p.Revision, Paths: append([]string{}, p.Paths...)}
+	}
+	return out
+}
 
 // PartPuts returns how many upload parts were stored.
 func (i *Instance) PartPuts() int {

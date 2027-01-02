@@ -636,7 +636,12 @@ func (a *app) importAsMirror(ctx context.Context, c *client, s importSource, ups
 		upload = append(upload, f)
 		total += f.Size
 	}
-	sort.Slice(upload, func(i, j int) bool { return upload[i].Path < upload[j].Path })
+	sort.Slice(upload, func(i, j int) bool {
+		if upload[i].Path != upload[j].Path {
+			return upload[i].Path < upload[j].Path
+		}
+		return upload[i].SHA256 < upload[j].SHA256
+	})
 	if len(upload) > 0 && !a.json {
 		a.logf("Uploading %s to %s.\n", countFiles(len(upload), total), display(id))
 	}
@@ -650,14 +655,12 @@ func (a *app) importAsMirror(ctx context.Context, c *client, s importSource, ups
 	if failed != nil {
 		// The other files went up, so add them to the Mirror now and
 		// report the ones that failed; running the import again sends
-		// only those.
-		skip := map[string]bool{}
-		for _, p := range failed.paths() {
-			skip[p] = true
-		}
+		// only those. Filter by SHA-256 so a failed object does not drop
+		// another version of the same path that went up.
+		skip := failed.failedSHA256()
 		var sent []localFile
 		for _, f := range upload {
-			if !skip[f.Path] {
+			if !skip[f.SHA256] {
 				sent = append(sent, f)
 			}
 		}
