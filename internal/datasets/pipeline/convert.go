@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -56,8 +57,9 @@ type Deps struct {
 	ConvertConcurrency int
 	// AfterConvert runs after a Commit's Parquet export is stored, for
 	// example to index the Commit again with its row counts (DATA-9);
-	// optional. It does not run for an export that already existed, and its
-	// error is logged without failing the Job, whose export is done.
+	// optional. It does not run for an export that already existed or a run
+	// that changed no Split, and its error is logged without failing the
+	// Job, whose export is done.
 	AfterConvert func(ctx context.Context, r *repo.Repo, commit model.CommitSHA) error
 	Log          *slog.Logger
 }
@@ -143,13 +145,19 @@ func (p *Pipeline) HandleConvert(ctx context.Context, j *jobs.Job, progress jobs
 	// Skip work that is already done. A Split whose mirrored Parquet export
 	// was not pulled is not done: once the export is pulled, the Pull's
 	// index Job queues this Job again, and it must look again.
-	if rows, err := p.store.Splits(ctx, r.UUID, pl.Commit); err == nil && len(rows) > 0 && !anyRedo(rows) {
+	before, berr := p.store.Splits(ctx, r.UUID, pl.Commit)
+	if berr == nil && len(before) > 0 && !anyRedo(before) {
 		return nil
 	}
 	if err := p.convert(ctx, r, pl.Commit, progress); err != nil {
 		return err
 	}
-	if p.d.AfterConvert != nil {
+	// AfterConvert's index Job queues this Job again. While part of a
+	// mirrored export is not pulled, every run looks again, so call it only
+	// when a run changed something, or the two Jobs queue each other forever.
+	after, aerr := p.store.Splits(ctx, r.UUID, pl.Commit)
+	changed := berr != nil || aerr != nil || !reflect.DeepEqual(before, after)
+	if changed && p.d.AfterConvert != nil {
 		if err := p.d.AfterConvert(ctx, r, pl.Commit); err != nil {
 			p.d.Log.WarnContext(ctx, "after dataset export", "repo.id", r.ID.String(), "commit", string(pl.Commit), "error", err.Error())
 		}
