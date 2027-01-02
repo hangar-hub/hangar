@@ -37,6 +37,8 @@ const maxPlanFiles = 1000
 // PlanUploads implements gen.ServerInterface. Files that .gitattributes
 // leaves out of LFS and that are small enough go inline in the Commit;
 // stored objects are skipped (UP-6); the rest get a multipart upload.
+// Response items are returned in the same order as body.Files so callers can
+// plan multiple versions of the same path in one batch.
 func (a *UploadsAPI) PlanUploads(w http.ResponseWriter, r *http.Request, pType gen.RepoType, ns gen.Ns, name gen.Name) {
 	rp, err := a.d.load(r, pType, ns, name, auth.ActionWrite)
 	if err != nil {

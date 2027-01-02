@@ -295,12 +295,16 @@ func TestImportMatchesEverySnapshotByContent(t *testing.T) {
 	cache := filepath.Join(e.home, "hf-cache")
 	cacheSnapshot(t, cache, id, newer, map[string][]byte{"model.safetensors": current, "config.json": []byte(`{"v":2}`)})
 	// The older snapshot links model.safetensors to the same blob as the
-	// newer one, and holds a file the Mirror has nowhere.
+	// newer one, and holds a file the Mirror has nowhere. A third snapshot's
+	// Commit is not registered upstream, exercising the missing-Commit path.
 	cacheSnapshot(t, cache, id, older, map[string][]byte{"model.safetensors": current, "notes.safetensors": blobOf("local notes", 3000)})
+	gone := strings.Repeat("2", 40)
+	cacheSnapshot(t, cache, id, gone, map[string][]byte{"model.safetensors": current})
 	repoDir := filepath.Join(cache, repoFolderName(id))
 	require.NoError(t, os.Remove(filepath.Join(repoDir, "refs", "main")))
 	past := time.Now().Add(-time.Hour)
 	require.NoError(t, os.Chtimes(filepath.Join(repoDir, "snapshots", older), past, past))
+	require.NoError(t, os.Chtimes(filepath.Join(repoDir, "snapshots", gone), past, past))
 
 	r := e.ok("import", "--from-hf-cache", "--json")
 	var res []importResult
@@ -444,4 +448,141 @@ func TestImportHashesFilesOfTheSharedBlobStore(t *testing.T) {
 	require.Empty(t, res[0].NotMatched)
 	require.Equal(t, []string{"model.safetensors"}, res[0].Uploaded)
 	require.True(t, e.inst.Present(id, commit, "model.safetensors"))
+}
+
+// TestImportFromHFCacheWithMultipleSnapshotsAtSamePath is a regression test
+// for issue #128: when two cached snapshots of a Repo hold different LFS
+// objects at the same path, the upload plan carried both entries at that
+// path and the uploader indexed the batch by path alone, so the second
+// entry overwrote the first and both uploads failed.
+func TestImportFromHFCacheWithMultipleSnapshotsAtSamePath(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	id := mustID(t, model.RepoTypeModel, "acme/multi-snap")
+	v1, v2 := blobOf("weights-v1", 200<<10), blobOf("weights-v2", 200<<10)
+	older, newer := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	e.inst.AddUpstream(id,
+		clitest.File{Path: "model.safetensors", Content: v2},
+		clitest.File{Path: "config.json", Content: []byte(`{"v":2}`)},
+	)
+	e.inst.AddUpstreamRevision(id, older,
+		clitest.File{Path: "model.safetensors", Content: v1},
+		clitest.File{Path: "config.json", Content: []byte(`{"v":1}`)},
+	)
+	e.inst.AddUpstreamRevision(id, newer,
+		clitest.File{Path: "model.safetensors", Content: v2},
+		clitest.File{Path: "config.json", Content: []byte(`{"v":2}`)},
+	)
+	cache := filepath.Join(e.home, "hf-cache")
+	cacheSnapshot(t, cache, id, older, map[string][]byte{
+		"model.safetensors": v1,
+		"config.json":       []byte(`{"v":1}`),
+	})
+	cacheSnapshot(t, cache, id, newer, map[string][]byte{
+		"model.safetensors": v2,
+		"config.json":       []byte(`{"v":2}`),
+	})
+
+	r := e.ok("import", "--from-hf-cache", "--json")
+	var res []importResult
+	require.NoError(t, json.Unmarshal([]byte(r.stdout), &res))
+	require.Len(t, res, 1)
+	require.Empty(t, res[0].Error)
+	require.Equal(t, "mirror", res[0].Mode)
+	require.Equal(t, newer, res[0].Commit)
+	require.Equal(t, []string{"model.safetensors"}, res[0].Uploaded)
+	require.True(t, e.inst.Present(id, older, "model.safetensors"))
+	require.True(t, e.inst.Present(id, newer, "model.safetensors"))
+	require.True(t, e.inst.HasObject(sha(v1)))
+	require.True(t, e.inst.HasObject(sha(v2)))
+	require.Equal(t, 8, e.inst.PartPuts(), "both LFS objects go up in 4 parts each")
+	require.Equal(t, []clitest.MirrorPull{
+		{Repo: id, Revision: newer, Paths: []string{"model.safetensors"}},
+		{Repo: id, Revision: older, Paths: []string{"model.safetensors"}},
+	}, e.inst.MirrorPulls(), "each Commit gets its own Pull for its version of the path")
+}
+
+// TestImportPartialFailureWithMultipleSnapshotsAtSamePath checks that when
+// two cached snapshots hold different LFS objects at the same path and one
+// fails to upload, the version that uploaded successfully is still added to
+// the Mirror, only the failed version is reported, and running the import
+// again sends only the failed part.
+func TestImportPartialFailureWithMultipleSnapshotsAtSamePath(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		failNewer bool
+	}{
+		{name: "older fails", failNewer: false},
+		{name: "newer fails", failNewer: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.login()
+			recordWaits(t)
+			id := mustID(t, model.RepoTypeModel, "acme/multi-snap-partial")
+			v1, v2 := blobOf("weights-v1", 200<<10), blobOf("weights-v2", 160<<10)
+			older, newer := strings.Repeat("a", 40), strings.Repeat("b", 40)
+			e.inst.AddUpstream(id,
+				clitest.File{Path: "model.safetensors", Content: v2},
+				clitest.File{Path: "config.json", Content: []byte(`{"v":2}`)},
+			)
+			e.inst.AddUpstreamRevision(id, older,
+				clitest.File{Path: "model.safetensors", Content: v1},
+				clitest.File{Path: "config.json", Content: []byte(`{"v":1}`)},
+			)
+			e.inst.AddUpstreamRevision(id, newer,
+				clitest.File{Path: "model.safetensors", Content: v2},
+				clitest.File{Path: "config.json", Content: []byte(`{"v":2}`)},
+			)
+			cache := filepath.Join(e.home, "hf-cache")
+			cacheSnapshot(t, cache, id, older, map[string][]byte{
+				"model.safetensors": v1,
+				"config.json":       []byte(`{"v":1}`),
+			})
+			cacheSnapshot(t, cache, id, newer, map[string][]byte{
+				"model.safetensors": v2,
+				"config.json":       []byte(`{"v":2}`),
+			})
+
+			failBlob, okBlob := v1, v2
+			failCommit, okCommit := older, newer
+			if tc.failNewer {
+				failBlob, okBlob = v2, v1
+				failCommit, okCommit = newer, older
+			}
+			e.inst.FailPartLast(sha(failBlob), 2, transferAttempts)
+
+			r := e.run("import", "--from-hf-cache", "--json")
+			require.Equal(t, ExitFailure, r.code, r.stdout+r.stderr)
+			var res []importResult
+			require.NoError(t, json.Unmarshal([]byte(r.stdout), &res))
+			require.Len(t, res, 1)
+			require.Equal(t, "mirror", res[0].Mode)
+			require.Equal(t, []string{"model.safetensors"}, res[0].Uploaded)
+			require.Contains(t, res[0].Error, "model.safetensors: part 2")
+			require.NotContains(t, res[0].Error, "2 files failed")
+			require.True(t, e.inst.Present(id, okCommit, "model.safetensors"), "the version that uploaded successfully is added to the Mirror")
+			require.False(t, e.inst.Present(id, failCommit, "model.safetensors"), "the failed version is not marked present")
+			require.True(t, e.inst.HasObject(sha(okBlob)))
+			require.False(t, e.inst.HasObject(sha(failBlob)))
+			require.Equal(t, []clitest.MirrorPull{
+				{Repo: id, Revision: okCommit, Paths: []string{"model.safetensors"}},
+			}, e.inst.MirrorPulls(), "only the Commit whose upload succeeded is pulled into the Mirror")
+
+			puts := e.inst.PartPuts()
+			r = e.ok("import", "--from-hf-cache", "--json")
+			res = nil
+			require.NoError(t, json.Unmarshal([]byte(r.stdout), &res))
+			require.Len(t, res, 1)
+			require.Empty(t, res[0].Error)
+			require.Equal(t, []string{"model.safetensors"}, res[0].Uploaded)
+			require.Equal(t, puts+1, e.inst.PartPuts(), "only the failed part is sent again")
+			require.Equal(t, []clitest.MirrorPull{
+				{Repo: id, Revision: okCommit, Paths: []string{"model.safetensors"}},
+				{Repo: id, Revision: failCommit, Paths: []string{"model.safetensors"}},
+			}, e.inst.MirrorPulls(), "the rerun pulls only the previously failed Commit")
+			require.True(t, e.inst.Present(id, older, "model.safetensors"))
+			require.True(t, e.inst.Present(id, newer, "model.safetensors"))
+		})
+	}
 }
